@@ -1,0 +1,12 @@
+name = "multi-tenant-blog"
+main = "src/index.js"
+compatibility_date = "2026-06-14"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "multi-tenant-blog-db"
+database_id = "3c8de329-07e4-46d0-99f2-898b9466ad2d"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "multi-tenant-blog-r2"

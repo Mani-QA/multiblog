@@ -1,0 +1,16 @@
+{
+  "name": "multi-tenant-blog-worker",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev src/index.js --port 8787",
+    "deploy": "wrangler deploy src/index.js"
+  },
+  "dependencies": {
+    "hono": "^4.4.7",
+    "marked": "^12.0.2"
+  },
+  "devDependencies": {
+    "wrangler": "^4.107.0"
+  }
+}

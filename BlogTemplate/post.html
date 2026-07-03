@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>Why Web Accessibility Matters - QA Blog</title>
+	<meta name="description" content="A technical guide to web accessibility, showing how semantic HTML, ARIA landmarks, and keyboard navigation construct an inclusive, accessible user experience." />
+	<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+	<meta name="robots" content="index, follow" />
+	
+	<!-- Stylesheet -->
+	<link rel="stylesheet" href="css/style.css" />
+
+	<!-- OpenGraph Tags -->
+	<meta property="og:title" content="Why Web Accessibility Matters - QA Blog" />
+	<meta property="og:type" content="article" />
+	<meta property="og:url" content="post.html" />
+	<meta property="og:site_name" content="QABlog.net" />
+	<meta property="og:description" content="A technical guide to web accessibility, showing how semantic HTML, ARIA landmarks, and keyboard navigation construct an inclusive, accessible user experience." />
+	<meta property="og:locale" content="en_US" />
+	<meta property="og:image" content="images/accessibility_card.png" />
+	<meta property="article:published_time" content="2026-06-13T00:00:00Z" />
+	<meta property="article:section" content="Strategy &amp; Architecture" />
+
+	<!-- Twitter Card -->
+	<meta name="twitter:card" content="summary" />
+	<meta name="twitter:title" content="Why Web Accessibility Matters - QA Blog" />
+	<meta name="twitter:description" content="A technical guide to web accessibility, showing how semantic HTML, ARIA landmarks, and keyboard navigation construct an inclusive, accessible user experience." />
+	<meta name="twitter:image" content="images/accessibility_card.png" />
+</head>
+<body class="is-loading">
+	<!-- Scroll Reading Progress Indicator -->
+	<div id="reading-progress"></div>
+
+	<!-- Sticky Social Sharing Drawer -->
+	<div class="share-bar">
+		<a href="#" class="icon fa-twitter" aria-label="Share on Twitter" target="_blank"><span class="label">Twitter</span></a>
+		<a href="#" class="icon fa-facebook" aria-label="Share on Facebook" target="_blank"><span class="label">Facebook</span></a>
+		<a href="#" class="icon fa-whatsapp" aria-label="Share on WhatsApp" target="_blank"><span class="label">WhatsApp</span></a>
+	</div>
+
+	<div id="wrapper">
+		<!-- Main Content Area -->
+		<div id="main">
+			<div class="inner">
+				<!-- Header -->
+				<header id="header">
+					<h1><a href="index.html" class="logo">QA Blog</a></h1>
+				</header>
+				<strong class="tagline">The Independent Blueprint for Software Quality Assurance, Automation &amp; Performance Engineering</strong>
+
+				<!-- Post Content Layout -->
+				<div class="post-content">
+					<br />
+					<h2>Why Web Accessibility Matters</h2>
+					<p class="post-meta">Posted on June 13, 2026 in <a href="category.html">Strategy &amp; Architecture</a> by Mani G.</p>
+					
+					<span class="image main">
+						<img src="images/accessibility_card.png" alt="Why Web Accessibility Matters Cover Illustration" />
+					</span>
+
+					<article class="prose">
+						<p>Web accessibility (often referred to as a11y) is the practice of designing and building digital interfaces that can be used by everyone—including people with visual, auditory, motor, or cognitive impairments. Despite being a critical pillar of modern web engineering, web accessibility is too often treated as an afterthought or a checkbox compliance task.</p>
+
+						<p>In reality, accessibility is a core indicator of engineering quality. Accessible code is semantic, cleaner, search-engine friendly, and provides a superior user experience for everyone.</p>
+
+						<h3>Understanding WCAG Core Principles</h3>
+
+						<p>The Web Content Accessibility Guidelines (WCAG) are organized under four core principles, known as <strong>POUR</strong>:</p>
+
+						<ol>
+							<li><strong>Perceivable:</strong> Users must be able to comprehend the information presented. This means providing text alternatives (alt text) for images, captions for video, and sufficient color contrast between text and background.</li>
+							<li><strong>Operable:</strong> The interface must be navigable. Users must be able to interact with all interactive controls (buttons, forms, links) using a keyboard, speech input, or assistive devices.</li>
+							<li><strong>Understandable:</strong> Information and interface behavior must be readable and predictable. Navigation structures should remain consistent, and forms must provide helpful validation cues.</li>
+							<li><strong>Robust:</strong> Content must be compatible with current and future assistive technologies, such as screen readers and browser plugins.</li>
+						</ol>
+
+						<h3>Implementing Accessibility at the Code Level</h3>
+
+						<p>Creating an accessible web application starts with semantic engineering decisions:</p>
+
+						<h4>1. Always Use Semantic HTML</h4>
+						<p>Before reaching for ARIA attributes, leverage standard HTML5 semantic tags. Browsers natively map tags like <code>&lt;button&gt;</code>, <code>&lt;nav&gt;</code>, <code>&lt;main&gt;</code>, <code>&lt;header&gt;</code>, and <code>&lt;aside&gt;</code> to accessibility roles. Using <code>&lt;div onclick="..."&gt;</code> instead of <code>&lt;button&gt;</code> breaks keyboard navigation because divs are not focusable by default and do not respond to spacebar or enter key events.</p>
+
+						<h4>2. Ensure Keyboard Accessibility</h4>
+						<p>Every interactive control must be reachable and triggerable using keyboard navigation. Ensure a clear focus indicator is visible:</p>
+						<pre><code>/* Avoid outline: none unless you replace it with equivalent styling */
+a:focus, button:focus {
+    outline: 2px solid #f56a6a;
+    outline-offset: 4px;
+}</code></pre>
+						<p>Use <code>tabindex="0"</code> only to insert custom elements into standard flow, and avoid positive values (<code>tabindex="1"</code>) as they disrupt the logical screen reading order.</p>
+
+						<h4>3. Use ARIA Responsibly</h4>
+						<p>Accessible Rich Internet Applications (ARIA) attributes supplement HTML when native semantics are insufficient. However, the first rule of ARIA is: <em>Don't use ARIA if a native tag exists</em>. When ARIA is required, ensure dynamic components toggle state correctly (e.g., setting <code>aria-expanded="true"</code> or <code>aria-expanded="false"</code> on menu drawers).</p>
+
+						<p>By prioritizing accessibility during product design and code reviews, teams build resilient, search-engine optimized, and highly usable web experiences.</p>
+					</article>
+
+					<hr />
+
+					<!-- E-E-A-T Author Trust Bio Card component -->
+					<div class="box author-bio">
+						<div class="author-avatar">
+							<span class="avatar-fallback"
+								style="display:flex; align-items:center; justify-content:center; width:4.5em; height:4.5em; border-radius:50%; background-color:#f56a6a; color:#ffffff; font-family:'Roboto Slab',serif; font-weight:700; font-size:1em; border:solid 2px #f56a6a;">MG</span>
+						</div>
+						<div class="author-details">
+							<h4>About the Author: Mani G.</h4>
+							<p>Mani is an expert systems architect and quality assurance engineer specializing in enterprise-grade test automation architectures, CI/CD reliability, and high-performance load testing.</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Sidebar Area -->
+		<div id="sidebar">
+			<div class="inner">
+				<!-- Navigation Menu -->
+				<nav id="menu">
+					<header class="major">
+						<h2>Menu</h2>
+					</header>
+					<ul>
+						<li> <a href="/" title="Homepage"> Homepage </a> </li>
+						<li> <a href="/strategy-architecture" title="Strategy &amp; Architecture" class="active"> Strategy &amp; Architecture </a> </li>
+						<li> <a href="/test-automation" title="Test Automation"> Test Automation </a> </li>
+						<li> <a href="/cicd-pipelines" title="CI/CD Pipelines"> CI/CD Pipelines </a> </li>
+						<li> <a href="/performance-engineering" title="Performance Engineering"> Performance Engineering </a> </li>
+						<li> <a href="/exploratory-testing" title="Exploratory Testing"> Exploratory Testing </a> </li>
+					</ul>
+				</nav>
+
+				<!-- Recent Posts list -->
+				<section>
+					<header class="major">
+						<h2>Recent Posts</h2>
+					</header>
+					<div class="mini-posts">
+						<article> <strong> <a href="/posts/quality-assurance-world-of-ai" title="Quality Assurance in world of AI"> Quality Assurance in world of AI </a> </strong> </article>
+						<article> <strong> <a href="/posts/shift-left-testing" title="Shift-Left Testing: Why Waiting is a Bug"> Shift-Left Testing: Why Waiting is a Bug </a> </strong> </article>
+						<article> <strong> <a href="/posts/flaky-test-manifesto" title="The Flaky Test Manifesto: Eliminating Non-Determinism in CI/CD"> The Flaky Test Manifesto: Eliminating Non-Determinism in CI/CD </a> </strong> </article>
+						<article> <strong> <a href="/posts/why-web-accessibility-matters" title="Why Web Accessibility Matters"> Why Web Accessibility Matters </a> </strong> </article>
+						<article> <strong> <a href="/posts/heuristic-exploratory-testing" title="Heuristic-Based Exploratory Testing in Agile Sprints"> Heuristic-Based Exploratory Testing in Agile Sprints </a> </strong> </article>
+						<article> <strong> <a href="/posts/web-performance-key-to-ux" title="Web Performance is Key to UX"> Web Performance is Key to UX </a> </strong> </article>
+						<article> <strong> <a href="/posts/continuous-integration-devsecops" title="Continuous Integration in DevSecOps"> Continuous Integration in DevSecOps </a> </strong> </article>
+						<article> <strong> <a href="/posts/qaops-child-of-qa-devops" title="QAOps - Child of QA and DevOps"> QAOps - Child of QA and DevOps </a> </strong> </article>
+					</div>
+				</section>
+
+				<!-- Footer -->
+				<footer id="footer">
+					<p class="copyright">&copy; QABlog.net 2026.<br>Developed with <span style="color:#e25555;">&#10084;</span></p>
+				</footer>
+			</div>
+		</div>
+
+	</div>
+
+	<!-- Scripts -->
+	<script src="js/main.js"></script>
+</body>
+</html>

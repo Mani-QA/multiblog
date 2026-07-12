@@ -99,13 +99,31 @@ async function testMcp() {
       name: 'update_article',
       arguments: {
         article_id: articleId,
-        markdown_content: '---\ntitle: "MCP Verification Article (Updated)"\ndescription: "Created and updated via automated MCP tool tests."\ncategory: "Architecture"\nauthor: "Tester"\n---\n\n### This is an updated test article\n\nVerified and updated successfully!'
+        markdown_content: '---\ntitle: "MCP Verification Article (Updated)"\ndescription: "Created and updated via automated MCP tool tests."\ncategory: "Architecture"\nauthor: "Tester"\n---\n\n### This is an updated test article\n\nVerified and updated successfully!',
+        title: 'MCP Verification Article (Metadata Updated)',
+        status: 'draft'
       }
     });
     const updateData = JSON.parse(updateRes.result.content[0].text);
     if (!updateData.success) {
       throw new Error('Failed to update article');
     }
+
+    // 4.5 Verify the updates using get_article
+    const verifyGetRes = await sendRequest('tools/call', {
+      name: 'get_article',
+      arguments: {
+        article_id: articleId
+      }
+    });
+    const verifyGetObj = JSON.parse(verifyGetRes.result.content[0].text);
+    if (verifyGetObj.title !== 'MCP Verification Article (Metadata Updated)') {
+      throw new Error('Title update was not saved in DB!');
+    }
+    if (verifyGetObj.status !== 'draft') {
+      throw new Error('Status update was not saved in DB!');
+    }
+    console.log('Successfully verified title and status updates via get_article!');
 
     // 5. Call upload_image
     // 1x1 transparent PNG in base64

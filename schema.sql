@@ -6,7 +6,12 @@ DROP TABLE IF EXISTS blogs;
 CREATE TABLE blogs (
     id TEXT PRIMARY KEY, -- UUID
     domain TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL
+    name TEXT NOT NULL,
+    tagline TEXT,
+    categories TEXT,
+    author TEXT,
+    author_description TEXT,
+    hero_image TEXT
 );
 
 CREATE TABLE articles (

@@ -111,6 +111,11 @@ The platform relies on two primary tables in Cloudflare D1 SQL:
 * `id` (TEXT, UUID, Primary Key)
 * `domain` (TEXT, Unique Index): The host header domain mapped to this tenant.
 * `name` (TEXT): The user-facing name of the blog.
+* `tagline` (TEXT, Optional): The custom tagline displayed below the site logo.
+* `categories` (TEXT, Optional): A comma-separated list of categories.
+* `author` (TEXT, Optional): The name of the author.
+* `author_description` (TEXT, Optional): The author's bio description.
+* `hero_image` (TEXT, Optional): The URL of the custom hero image used for the homepage.
 
 #### 2. `articles` Table
 * `id` (TEXT, UUID, Primary Key)

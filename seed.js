@@ -27,7 +27,7 @@ runCmd(`npx.cmd wrangler d1 execute ${DB_NAME} --local --file=schema.sql`);
 console.log('Generating seed.sql...');
 let sql = `
 -- Seed Blogs
-INSERT OR REPLACE INTO blogs (id, domain, name) VALUES ('${BLOG_ID}', '${BLOG_DOMAIN}', '${BLOG_NAME}');
+INSERT OR REPLACE INTO blogs (id, domain, name, tagline, categories, author, author_description, hero_image) VALUES ('${BLOG_ID}', '${BLOG_DOMAIN}', '${BLOG_NAME}', 'The Independent Blueprint for Software Quality Assurance, Automation & Performance Engineering', 'Strategy & Architecture, Test Automation, CI/CD Pipelines, Performance Engineering, Exploratory Testing', 'Mani G.', 'Mani is an expert systems architect and performance engineer who specializes in enterprise-grade test automation architectures, CI/CD reliability, and high-performance load testing.', '/images/qa_ai_hero.png');
 
 -- Seed Articles
 `;

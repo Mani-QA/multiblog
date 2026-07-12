@@ -10,6 +10,42 @@ marked.setOptions({
 
 const app = new Hono();
 
+const DEFAULT_TAGLINE = "The Independent Blueprint for Software Quality Assurance, Automation & Performance Engineering";
+const DEFAULT_CATEGORIES = {
+  'strategy-architecture': "Strategy & Architecture",
+  'test-automation': "Test Automation",
+  'cicd-pipelines': "CI/CD Pipelines",
+  'performance-engineering': "Performance Engineering",
+  'exploratory-testing': "Exploratory Testing"
+};
+const DEFAULT_AUTHOR = "Mani G.";
+const DEFAULT_AUTHOR_DESC = "Mani is an expert systems architect and performance engineer who specializes in enterprise-grade test automation architectures, CI/CD reliability, and high-performance load testing.";
+const DEFAULT_HERO_IMAGE = "/images/qa_ai_hero.png";
+
+// Parse dynamic comma-separated categories list
+function parseCategoriesList(categoriesStr) {
+  const categories = {};
+  if (!categoriesStr) return categories;
+  categoriesStr.split(',').forEach(cat => {
+    const trimmed = cat.trim();
+    if (trimmed) {
+      const key = trimmed.toLowerCase().replace(/&/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      if (key) {
+        categories[key] = trimmed;
+      }
+    }
+  });
+  return categories;
+}
+
+// Generate initials for dynamic author
+function getAuthorInitials(authorName) {
+  if (!authorName) return 'A';
+  const parts = authorName.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 // Custom frontmatter parser
 function parseFrontmatter(markdown) {
   const result = {
@@ -80,7 +116,7 @@ async function getBlogByHost(db, host) {
 }
 
 // Helper: Standard HTML wrapper
-function renderPageLayout({ title, description, content, sidebarHtml, canonicalUrl, blogName, currentCategory = null }) {
+function renderPageLayout({ title, description, content, sidebarHtml, canonicalUrl, blogName, tagline, categories, currentCategory = null, ogImage = '' }) {
   return `<!DOCTYPE HTML>
 <html lang="en">
 <head>
@@ -99,11 +135,19 @@ function renderPageLayout({ title, description, content, sidebarHtml, canonicalU
 	<meta property="og:site_name" content="${blogName}" />
 	<meta property="og:description" content="${description}" />
 	<meta property="og:locale" content="en_US" />
+	${ogImage ? `
+	<meta property="og:image" content="${ogImage}" />
+	<meta property="og:image:secure_url" content="${ogImage}" />
+	<meta property="og:image:type" content="image/png" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	` : ''}
 
 	<!-- Twitter Card -->
-	<meta name="twitter:card" content="summary" />
+	<meta name="twitter:card" content="${ogImage ? 'summary_large_image' : 'summary'}" />
 	<meta name="twitter:title" content="${title}" />
 	<meta name="twitter:description" content="${description}" />
+	${ogImage ? `<meta name="twitter:image" content="${ogImage}" />` : ''}
 </head>
 <body class="is-loading">
 	<div id="reading-progress"></div>
@@ -113,7 +157,7 @@ function renderPageLayout({ title, description, content, sidebarHtml, canonicalU
 				<header id="header">
 					<h1><a href="/" class="logo">${blogName}</a></h1>
 				</header>
-				<strong class="tagline">The Independent Blueprint for Software Quality Assurance, Automation &amp; Performance Engineering</strong>
+				<strong class="tagline">${tagline}</strong>
 				${content}
 			</div>
 		</div>
@@ -125,7 +169,7 @@ function renderPageLayout({ title, description, content, sidebarHtml, canonicalU
 					</header>
 					<ul>
 						<li><a href="/" class="${!currentCategory ? 'active' : ''}">Homepage</a></li>
-						${Object.entries(CATEGORIES).map(([key, name]) => `
+						${Object.entries(categories).map(([key, name]) => `
 							<li><a href="/${key}" title="${name}" class="${currentCategory === key ? 'active' : ''}">${name}</a></li>
 						`).join('')}
 					</ul>
@@ -187,6 +231,8 @@ app.get('/main.js', (c) => {
     headers: { 'Content-Type': 'application/javascript' }
   });
 });
+
+
 
 // 3. Image Proxy Route from R2
 app.get('/images/:filename', async (c) => {
@@ -269,12 +315,17 @@ app.post('/mcp', mcpAuthMiddleware, async (c) => {
           },
           {
             name: 'create_blog',
-            description: 'Creates a new blog tenant with a given name and domain name.',
+            description: 'Creates a new blog tenant with dynamic tagline, categories, and author details.',
             inputSchema: {
               type: 'object',
               properties: {
                 name: { type: 'string', description: 'Name of the blog (e.g. "My Personal Blog")' },
-                domain: { type: 'string', description: 'Domain name of the blog (e.g. "myblog.com")' }
+                domain: { type: 'string', description: 'Domain name of the blog (e.g. "myblog.com")' },
+                tagline: { type: 'string', description: 'Optional tagline of the blog' },
+                categories: { type: 'string', description: 'Optional list of categories separated by comma' },
+                author: { type: 'string', description: 'Optional author name of the blog owner' },
+                author_description: { type: 'string', description: 'Optional bio description of the author' },
+                hero_image: { type: 'string', description: 'Optional hero image URL of the blog' }
               },
               required: ['name', 'domain']
             }
@@ -319,14 +370,17 @@ app.post('/mcp', mcpAuthMiddleware, async (c) => {
           },
           {
             name: 'update_article',
-            description: 'Modifies an existing article\'s markdown content.',
+            description: 'Modifies an existing article\'s content and metadata (title, slug, status).',
             inputSchema: {
               type: 'object',
               properties: {
                 article_id: { type: 'string', description: 'UUID of the article' },
-                markdown_content: { type: 'string', description: 'New markdown content' }
+                markdown_content: { type: 'string', description: 'New markdown content' },
+                title: { type: 'string', description: 'New title' },
+                slug: { type: 'string', description: 'New URL slug' },
+                status: { type: 'string', enum: ['draft', 'published'], description: 'New publication status' }
               },
-              required: ['article_id', 'markdown_content']
+              required: ['article_id']
             }
           },
           {
@@ -353,7 +407,7 @@ app.post('/mcp', mcpAuthMiddleware, async (c) => {
 
     try {
       if (name === 'list_blogs') {
-        const { results } = await db.prepare('SELECT id, name, domain FROM blogs').all();
+        const { results } = await db.prepare('SELECT id, name, domain, tagline, categories, author, author_description, hero_image FROM blogs').all();
         return c.json({
           jsonrpc: '2.0',
           result: { content: [{ type: 'text', text: JSON.stringify(results) }] },
@@ -362,7 +416,7 @@ app.post('/mcp', mcpAuthMiddleware, async (c) => {
       }
 
       if (name === 'create_blog') {
-        const { name: blogName, domain } = args;
+        const { name: blogName, domain, tagline, categories, author, author_description, hero_image } = args;
         
         // Check if blog domain already exists
         const existing = await db.prepare('SELECT id FROM blogs WHERE domain = ?').bind(domain).first();
@@ -375,7 +429,9 @@ app.post('/mcp', mcpAuthMiddleware, async (c) => {
         }
         
         const blogId = crypto.randomUUID();
-        await db.prepare('INSERT INTO blogs (id, domain, name) VALUES (?, ?, ?)').bind(blogId, domain, blogName).run();
+        await db.prepare(
+          'INSERT INTO blogs (id, domain, name, tagline, categories, author, author_description, hero_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(blogId, domain, blogName, tagline || null, categories || null, author || null, author_description || null, hero_image || null).run();
         
         return c.json({
           jsonrpc: '2.0',
@@ -447,11 +503,41 @@ app.post('/mcp', mcpAuthMiddleware, async (c) => {
       }
 
       if (name === 'update_article') {
-        const { article_id, markdown_content } = args;
+        const { article_id, markdown_content, title, slug, status } = args;
+
+        const updates = [];
+        const bindings = [];
+
+        if (markdown_content !== undefined) {
+          updates.push('markdown_content = ?');
+          bindings.push(markdown_content);
+        }
+        if (title !== undefined) {
+          updates.push('title = ?');
+          bindings.push(title);
+        }
+        if (slug !== undefined) {
+          updates.push('slug = ?');
+          bindings.push(slug);
+        }
+        if (status !== undefined) {
+          updates.push('status = ?');
+          bindings.push(status);
+        }
+
+        if (updates.length === 0) {
+          return c.json({
+            jsonrpc: '2.0',
+            error: { code: -32602, message: 'No fields provided for update' },
+            id
+          }, 400);
+        }
+
+        bindings.push(article_id);
 
         const info = await db.prepare(
-          'UPDATE articles SET markdown_content = ? WHERE id = ?'
-        ).bind(markdown_content, article_id).run();
+          `UPDATE articles SET ${updates.join(', ')} WHERE id = ?`
+        ).bind(...bindings).run();
 
         if (info.meta.changes === 0) {
           return c.json({
@@ -530,6 +616,15 @@ app.get('*', async (c) => {
     return c.text('Blog not configured on this host. Use MCP to setup.', 404);
   }
 
+  // Parse categories, tagline, author details for this blog
+  const blogCategories = blog.categories
+    ? parseCategoriesList(blog.categories)
+    : DEFAULT_CATEGORIES;
+  const blogTagline = blog.tagline || DEFAULT_TAGLINE;
+  const blogAuthor = blog.author || DEFAULT_AUTHOR;
+  const blogAuthorDesc = blog.author_description || DEFAULT_AUTHOR_DESC;
+  const blogHeroImage = blog.hero_image || DEFAULT_HERO_IMAGE;
+
   // Fetch all published articles for this blog
   const { results: rawArticles } = await db.prepare(
     'SELECT * FROM articles WHERE blog_id = ? AND status = "published" ORDER BY published_at DESC'
@@ -546,7 +641,7 @@ app.get('*', async (c) => {
       markdown: fm.body,
       // Extract from frontmatter keys
       description: fm.attributes.description || art.title,
-      author: fm.attributes.author || 'Mani G.',
+      author: fm.attributes.author || blogAuthor,
       category: fm.attributes.category || 'General',
       coverImage: fm.attributes.coverImage || null
     };
@@ -554,7 +649,7 @@ app.get('*', async (c) => {
 
   // Check if we are routing a category filter page
   const cleanPath = path.replace(/^\/|\/$/g, ''); // strip leading/trailing slashes
-  const isCategory = Object.keys(CATEGORIES).includes(cleanPath);
+  const isCategory = Object.keys(blogCategories).includes(cleanPath);
 
   // Build the sidebar featured articles list
   const miniPostsHtml = articles.slice(0, 10).map(p => `
@@ -597,7 +692,9 @@ app.get('*', async (c) => {
         content: content404,
         sidebarHtml,
         canonicalUrl,
-        blogName: blog.name
+        blogName: blog.name,
+        tagline: blogTagline,
+        categories: blogCategories
       }));
     }
 
@@ -615,9 +712,9 @@ app.get('*', async (c) => {
     const postHtml = `
       <!-- Floating Share Bar -->
       <div class="share-bar">
-        <a href="https://twitter.com/share?url=${encodeURIComponent(canonicalUrl)}&text=${encodeURIComponent(article.title)}" class="icon fa-twitter" aria-label="Share on Twitter" target="_blank"><span class="label">Twitter</span></a>
+        <a href="https://x.com/intent/tweet?url=${encodeURIComponent(canonicalUrl)}&text=${encodeURIComponent(article.title)}" class="icon fa-twitter" aria-label="Share on Twitter" target="_blank"><span class="label">Twitter</span></a>
         <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalUrl)}" class="icon fa-facebook" aria-label="Share on Facebook" target="_blank"><span class="label">Facebook</span></a>
-        <a href="https://api.whatsapp.com/send?text=${encodeURIComponent(article.title + ' - ' + canonicalUrl)}" class="icon fa-whatsapp" aria-label="Share on WhatsApp" target="_blank"><span class="label">WhatsApp</span></a>
+        <a href="https://api.whatsapp.com/send?text=${encodeURIComponent(article.title + ' ' + canonicalUrl)}" class="icon fa-whatsapp" aria-label="Share on WhatsApp" target="_blank"><span class="label">WhatsApp</span></a>
       </div>
 
       <div class="post-content">
@@ -640,15 +737,19 @@ app.get('*', async (c) => {
         <!-- E-E-A-T Bio Card -->
         <div class="author-bio">
           <div class="author-avatar">
-            <span style="display:flex; align-items:center; justify-content:center; width:4.5em; height:4.5em; border-radius:50%; background-color:#f56a6a; color:#ffffff; font-family:'Roboto Slab',serif; font-weight:700; font-size:1em; border:solid 2px #f56a6a;">MG</span>
+            <span style="display:flex; align-items:center; justify-content:center; width:4.5em; height:4.5em; border-radius:50%; background-color:#f56a6a; color:#ffffff; font-family:'Roboto Slab',serif; font-weight:700; font-size:1em; border:solid 2px #f56a6a;">${getAuthorInitials(blogAuthor)}</span>
           </div>
           <div class="author-details">
-            <h4>About the Author: ${article.author}</h4>
-            <p>Mani is an expert systems architect and performance engineer who specializes in enterprise-grade test automation architectures, CI/CD reliability, and high-performance load testing.</p>
+            <h4>About the Author: ${blogAuthor}</h4>
+            <p>${blogAuthorDesc}</p>
           </div>
         </div>
       </div>
     `;
+
+    const absoluteOgImage = article.coverImage
+      ? (article.coverImage.startsWith('http') ? article.coverImage : `https://${host}${article.coverImage}`)
+      : (blogHeroImage ? (blogHeroImage.startsWith('http') ? blogHeroImage : `https://${host}${blogHeroImage}`) : '');
 
     c.header('Content-Type', 'text/html');
     return c.html(renderPageLayout({
@@ -658,14 +759,17 @@ app.get('*', async (c) => {
       sidebarHtml,
       canonicalUrl,
       blogName: blog.name,
-      currentCategory: getCategoryKey(article.category)
+      tagline: blogTagline,
+      categories: blogCategories,
+      currentCategory: getCategoryKey(article.category),
+      ogImage: absoluteOgImage
     }));
   }
 
   // Handle Home page or Category page routing
   if (path === '/' || isCategory) {
     const currentCategory = isCategory ? cleanPath : null;
-    const currentCategoryName = currentCategory ? CATEGORIES[currentCategory] : null;
+    const currentCategoryName = currentCategory ? blogCategories[currentCategory] : null;
 
     // Filter articles by category
     const filteredArticles = currentCategory
@@ -688,9 +792,6 @@ app.get('*', async (c) => {
 
       mainContentHtml = `
         <div style="padding-top: 2em; text-align: left;">
-          <h2 style="font-family: 'Roboto Slab', Georgia, serif; font-size: 2.2em; font-weight: 700; margin-bottom: 0.5em; color: #3c4549;">${currentCategoryName}</h2>
-          <p style="font-size: 1.1em; color: #7f888f; margin-bottom: 2em;">Expert deep dives and blueprints relating to ${currentCategoryName.toLowerCase()}.</p>
-          <hr class="major" />
           ${listHtml || '<p>No posts published in this category yet.</p>'}
         </div>
       `;
@@ -713,7 +814,7 @@ app.get('*', async (c) => {
             </div>
           </div>
           <div class="hero-image-wrapper">
-            <img src="${heroPost.coverImage || "/images/qa_ai_hero.png"}" alt="${heroPost.title}" class="rounded-image" />
+            <img src="${heroPost.coverImage || blogHeroImage}" alt="${heroPost.title}" class="rounded-image" />
           </div>
         </section>
       ` : '<p>Welcome! No posts published yet.</p>';
@@ -750,8 +851,15 @@ app.get('*', async (c) => {
       `;
     }
 
-    const title = `${blog.name} - The Software Engineering Blueprint`;
-    const description = `Expert deep dives into quality engineering, test automation frameworks, flaky test prevention, and continuous integration.`;
+    let title = `${blog.name} - ${blogTagline}`;
+    let description = blogTagline;
+
+    if (currentCategory) {
+      title = `${currentCategoryName} | Articles & Updates - ${blog.name}`;
+      description = `Explore all articles, guides, and updates in ${currentCategoryName} on ${blog.name}.`;
+    }
+
+    const absoluteOgImage = blogHeroImage ? (blogHeroImage.startsWith('http') ? blogHeroImage : `https://${host}${blogHeroImage}`) : '';
 
     c.header('Content-Type', 'text/html');
     return c.html(renderPageLayout({
@@ -761,7 +869,10 @@ app.get('*', async (c) => {
       sidebarHtml,
       canonicalUrl,
       blogName: blog.name,
-      currentCategory
+      tagline: blogTagline,
+      categories: blogCategories,
+      currentCategory,
+      ogImage: absoluteOgImage
     }));
   }
 
@@ -780,7 +891,9 @@ app.get('*', async (c) => {
     content: contentFallback404,
     sidebarHtml,
     canonicalUrl,
-    blogName: blog.name
+    blogName: blog.name,
+    tagline: blogTagline,
+    categories: blogCategories
   }));
 });
 

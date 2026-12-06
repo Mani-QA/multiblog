@@ -1,0 +1,423 @@
+import { verifyMcpAccess, mcpUnauthorized } from "./oauth.js";
+import { editorialPublishedAt } from "./seo.js";
+
+const MCP_PROTOCOL_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
+const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,180}$/;
+
+function validSlug(slug) {
+  return typeof slug === "string" && SLUG_RE.test(slug);
+}
+
+async function slugTaken(db, blogId, slug, exceptId) {
+  const row = await db.prepare(
+    "SELECT id FROM articles WHERE blog_id = ? AND slug = ?"
+  ).bind(blogId, slug).first();
+  if (!row) return false;
+  if (exceptId && row.id === exceptId) return false;
+  return true;
+}
+
+function mcpOptions() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Protocol-Version, Mcp-Session-Id, MCP-Session-Id, Last-Event-ID",
+      "Access-Control-Expose-Headers": "WWW-Authenticate",
+      "Access-Control-Max-Age": "86400"
+    }
+  });
+}
+
+async function handleMcp(c) {
+  c.header("Access-Control-Allow-Origin", "*");
+  c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
+  if (c.req.method === "OPTIONS") return mcpOptions();
+  const auth = await verifyMcpAccess(c);
+  if (!auth.ok) return mcpUnauthorized(c);
+  if (c.req.method === "GET" || c.req.method === "HEAD") {
+    c.header("Allow", "POST, DELETE, OPTIONS");
+    if (c.req.method === "HEAD") return new Response(null, { status: 405 });
+    return c.json({
+      jsonrpc: "2.0",
+      error: { code: -32601, message: "This MCP server accepts JSON-RPC POST requests." },
+      id: null
+    }, 405);
+  }
+  if (c.req.method === "DELETE") {
+    return new Response(null, { status: 204 });
+  }
+  if (c.req.method !== "POST") {
+    c.header("Allow", "POST, DELETE, OPTIONS");
+    return c.json({
+      jsonrpc: "2.0",
+      error: { code: -32601, message: "This MCP server accepts JSON-RPC POST requests." },
+      id: null
+    }, 405);
+  }
+  let body;
+  try {
+    body = await c.req.json();
+  } catch (err) {
+    return c.json({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }, 400);
+  }
+  const { jsonrpc, method, params, id } = body;
+  if (jsonrpc !== "2.0") {
+    return c.json({ jsonrpc: "2.0", error: { code: -32600, message: "Invalid Request" }, id: id || null }, 400);
+  }
+  if (id === void 0 || id === null) {
+    return new Response(null, { status: 202 });
+  }
+  const db = c.env.DB;
+  const requestedVersion = params?.protocolVersion;
+  const protocolVersion = MCP_PROTOCOL_VERSIONS.has(requestedVersion) ? requestedVersion : "2025-06-18";
+  console.log(JSON.stringify({
+    event: "mcp",
+    rpcMethod: method,
+    tool: method === "tools/call" ? params?.name : void 0
+  }));
+  if (method === "initialize") {
+    return c.json({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion,
+        capabilities: {
+          tools: { listChanged: false }
+        },
+        serverInfo: {
+          name: "multi-tenant-blog",
+          title: "Multiblog",
+          version: "1.1.0"
+        },
+        instructions: "Manages the multi-tenant blog. Use the tools to list and create blogs, list, read, create, and update articles, and upload images. Publish only when the site owner asks."
+      }
+    });
+  }
+  if (method === "ping") {
+    return c.json({ jsonrpc: "2.0", id, result: {} });
+  }
+  if (method === "resources/list") {
+    return c.json({ jsonrpc: "2.0", id, result: { resources: [] } });
+  }
+  if (method === "resources/templates/list") {
+    return c.json({ jsonrpc: "2.0", id, result: { resourceTemplates: [] } });
+  }
+  if (method === "prompts/list") {
+    return c.json({ jsonrpc: "2.0", id, result: { prompts: [] } });
+  }
+  if (method === "logging/setLevel") {
+    return c.json({ jsonrpc: "2.0", id, result: {} });
+  }
+  if (method === "tools/list") {
+    return c.json({
+      jsonrpc: "2.0",
+      result: {
+        tools: [
+          {
+            name: "list_blogs",
+            description: "Returns a list of all configured blogs on the platform.",
+            inputSchema: { type: "object", properties: {} }
+          },
+          {
+            name: "create_blog",
+            description: "Creates a new blog tenant with dynamic tagline, categories, and author details.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                name: { type: "string", description: 'Name of the blog (e.g. "My Personal Blog")' },
+                domain: { type: "string", description: 'Domain name of the blog (e.g. "myblog.com")' },
+                tagline: { type: "string", description: "Optional tagline of the blog" },
+                categories: { type: "string", description: "Optional list of categories separated by comma" },
+                author: { type: "string", description: "Optional author name of the blog owner" },
+                author_description: { type: "string", description: "Optional bio description of the author" },
+                hero_image: { type: "string", description: "Optional hero image URL of the blog" }
+              },
+              required: ["name", "domain"]
+            }
+          },
+          {
+            name: "list_articles",
+            description: "Returns a list of all articles/posts for a specific blog, including their IDs, titles, slugs, and status.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                blog_id: { type: "string", description: "UUID of the blog to list articles for" }
+              },
+              required: ["blog_id"]
+            }
+          },
+          {
+            name: "get_article",
+            description: "Retrieves the full details of a specific blog post/article by its ID or by both its URL slug and blog ID.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                article_id: { type: "string", description: "UUID of the article to retrieve (optional if slug is provided)" },
+                slug: { type: "string", description: "URL slug of the article to retrieve (optional if article_id is provided)" },
+                blog_id: { type: "string", description: "UUID of the blog (required if searching by slug)" }
+              }
+            }
+          },
+          {
+            name: "create_article",
+            description: "Creates a new blog post article.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                blog_id: { type: "string", description: "UUID of the blog" },
+                title: { type: "string", description: "Title of the article" },
+                markdown_content: { type: "string", description: "Markdown content of the article (with optional frontmatter)" },
+                slug: { type: "string", description: "URL slug for the article" },
+                status: { type: "string", enum: ["draft", "published"], description: "Publication status" }
+              },
+              required: ["blog_id", "title", "markdown_content", "slug"]
+            }
+          },
+          {
+            name: "update_article",
+            description: "Modifies an existing article's content and metadata (title, slug, status).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                article_id: { type: "string", description: "UUID of the article" },
+                markdown_content: { type: "string", description: "New markdown content" },
+                title: { type: "string", description: "New title" },
+                slug: { type: "string", description: "New URL slug" },
+                status: { type: "string", enum: ["draft", "published"], description: "New publication status" }
+              },
+              required: ["article_id"]
+            }
+          },
+          {
+            name: "upload_image",
+            description: "Uploads a media file to Cloudflare R2.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                blog_id: { type: "string", description: "UUID of the blog" },
+                filename: { type: "string", description: "Filename" },
+                base64_data: { type: "string", description: "Base64 encoded image data" }
+              },
+              required: ["blog_id", "filename", "base64_data"]
+            }
+          }
+        ]
+      },
+      id
+    });
+  }
+  if (method === "tools/call") {
+    const { name, arguments: args } = params;
+    try {
+      if (name === "list_blogs") {
+        const { results } = await db.prepare("SELECT id, name, domain, tagline, categories, author, author_description, hero_image FROM blogs").all();
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify(results) }] },
+          id
+        });
+      }
+      if (name === "create_blog") {
+        const { name: blogName, domain, tagline, categories, author, author_description, hero_image } = args;
+        const existing = await db.prepare("SELECT id FROM blogs WHERE domain = ?").bind(domain).first();
+        if (existing) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: `Blog with domain ${domain} already exists.` },
+            id
+          });
+        }
+        const blogId = crypto.randomUUID();
+        await db.prepare(
+          "INSERT INTO blogs (id, domain, name, tagline, categories, author, author_description, hero_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(blogId, domain, blogName, tagline || null, categories || null, author || null, author_description || null, hero_image || null).run();
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, blog_id: blogId }) }] },
+          id
+        });
+      }
+      if (name === "list_articles") {
+        const { blog_id } = args;
+        const { results } = await db.prepare(
+          "SELECT id, title, slug, status, published_at FROM articles WHERE blog_id = ? ORDER BY published_at DESC"
+        ).bind(blog_id).all();
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify(results) }] },
+          id
+        });
+      }
+      if (name === "get_article") {
+        const { article_id, slug, blog_id } = args;
+        let query = "SELECT * FROM articles WHERE ";
+        let paramsList = [];
+        if (article_id) {
+          query += "id = ?";
+          paramsList.push(article_id);
+        } else if (slug && blog_id) {
+          query += "slug = ? AND blog_id = ?";
+          paramsList.push(slug, blog_id);
+        } else {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: "Either article_id OR both slug and blog_id must be provided" },
+            id
+          });
+        }
+        const article = await db.prepare(query).bind(...paramsList).first();
+        if (!article) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: "Article not found" },
+            id
+          });
+        }
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify(article) }] },
+          id
+        });
+      }
+      if (name === "create_article") {
+        const { blog_id, title, markdown_content, slug, status = "published" } = args;
+        if (status !== "draft" && status !== "published") {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: "status must be draft or published" },
+            id
+          }, 400);
+        }
+        if (!validSlug(slug)) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: "slug must be a single URL segment (letters, numbers, hyphens, underscores)" },
+            id
+          }, 400);
+        }
+        if (await slugTaken(db, blog_id, slug)) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: `An article with slug ${slug} already exists on this blog.` },
+            id
+          }, 409);
+        }
+        const articleId = crypto.randomUUID();
+        const publishedAt = editorialPublishedAt(markdown_content, Math.floor(Date.now() / 1e3));
+        await db.prepare(
+          "INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(articleId, blog_id, slug, title, markdown_content, publishedAt, status).run();
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, article_id: articleId }) }] },
+          id
+        });
+      }
+      if (name === "update_article") {
+        const { article_id, markdown_content, title, slug, status } = args;
+        const updates = [];
+        const bindings = [];
+        if (markdown_content !== void 0) {
+          updates.push("markdown_content = ?");
+          bindings.push(markdown_content);
+        }
+        if (title !== void 0) {
+          updates.push("title = ?");
+          bindings.push(title);
+        }
+        if (slug !== void 0) {
+          if (!validSlug(slug)) {
+            return c.json({
+              jsonrpc: "2.0",
+              error: { code: -32602, message: "slug must be a single URL segment (letters, numbers, hyphens, underscores)" },
+              id
+            }, 400);
+          }
+          const current = await db.prepare("SELECT blog_id FROM articles WHERE id = ?").bind(article_id).first();
+          if (!current) {
+            return c.json({
+              jsonrpc: "2.0",
+              error: { code: -32602, message: "Article not found" },
+              id
+            }, 404);
+          }
+          if (await slugTaken(db, current.blog_id, slug, article_id)) {
+            return c.json({
+              jsonrpc: "2.0",
+              error: { code: -32602, message: `An article with slug ${slug} already exists on this blog.` },
+              id
+            }, 409);
+          }
+          updates.push("slug = ?");
+          bindings.push(slug);
+        }
+        if (status !== void 0) {
+          updates.push("status = ?");
+          bindings.push(status);
+        }
+        if (updates.length === 0) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: "No fields provided for update" },
+            id
+          }, 400);
+        }
+        bindings.push(article_id);
+        const info = await db.prepare(
+          `UPDATE articles SET ${updates.join(", ")} WHERE id = ?`
+        ).bind(...bindings).run();
+        if (info.meta.changes === 0) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: "Article not found" },
+            id
+          }, 404);
+        }
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true }) }] },
+          id
+        });
+      }
+      if (name === "upload_image") {
+        const { blog_id, filename, base64_data } = args;
+        const bucket = c.env.BUCKET;
+        if (!bucket) {
+          return c.json({ jsonrpc: "2.0", error: { code: -32099, message: "R2 bucket is not configured" }, id }, 500);
+        }
+        const binaryString = atob(base64_data);
+        const len = binaryString.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        const key = `${blog_id}/${filename}`;
+        const getContentType = (fn) => {
+          const ext = fn.split(".").pop().toLowerCase();
+          if (ext === "png") return "image/png";
+          if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+          if (ext === "gif") return "image/gif";
+          if (ext === "webp") return "image/webp";
+          if (ext === "svg") return "image/svg+xml";
+          return "application/octet-stream";
+        };
+        await bucket.put(key, bytes, {
+          httpMetadata: { contentType: getContentType(filename) }
+        });
+        const imageUrl = `/images/${filename}`;
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: imageUrl }] },
+          id
+        });
+      }
+      return c.json({ jsonrpc: "2.0", error: { code: -32601, message: `Method not found: ${name}` }, id }, 404);
+    } catch (error) {
+      return c.json({ jsonrpc: "2.0", error: { code: -32603, message: error.message }, id }, 500);
+    }
+  }
+  return c.json({ jsonrpc: "2.0", error: { code: -32601, message: "Method not found" }, id }, 404);
+}
+export { handleMcp };

@@ -9,7 +9,7 @@ An enterprise-grade, high-performance multi-tenant blog platform designed to run
 * **Multi-Tenant Architecture**: Automatically resolves the correct blog tenant by checking the incoming request's `Host` header.
 * **Server-Side Rendered (SSR) Markdown**: Dynamic and fast HTML conversion of Markdown articles utilizing the Hono router and `marked` library.
 * **SEO-Friendly Metadata**: Automatically generates unique titles, descriptions, canonical URLs, and OpenGraph/Twitter Card meta tags on a per-page and per-post basis.
-* **Integrated MCP Server**: Exposes standard Model Context Protocol endpoints at the `/mcp` path to let AI agents list blogs, create blogs, list articles/posts, retrieve/read articles, create posts, edit posts, and upload images.
+* **Integrated MCP Server**: Exposes a Model Context Protocol endpoint at `/mcp`. Clients can use OAuth (dynamic registration, PKCE) or the `MCP_AUTH_TOKEN` bearer secret. Redirect URIs are limited to an exact host allowlist: Google's OAuth redirect hosts, Claude's callback path, loopback HTTP, and `www.cursor.com`, `cursor.com`, and `grok.com`.
 * **Asset Proxy**: Serves static media and images directly from Cloudflare R2 buckets using clean `/images/:filename` routes.
 * **Premium Aesthetics**: Utilizes a highly refined, fully responsive stylesheet with scroll progress indicators, sidebar navigation, featured post grids, and modern layout structures.
 
@@ -144,5 +144,12 @@ The platform relies on two primary tables in Cloudflare D1 SQL:
 
 * **Cloudflare AI Integration**: Incorporate `env.AI` to automatically generate translation summaries, suggest tags, and perform readability analysis on written drafts.
 * **Multi-Tenant Admin Panel**: Implement a secure web interface for non-developer blog owners to configure tenant options.
-* **Sitemap/RSS Feed Generator**: Dynamically serve `/sitemap.xml` and `/feed.xml` directly from the Hono router for all tenants.
 * **Draft Preview Sandbox**: Enable authorized previewing of articles marked with `status = "draft"` using secure HMAC-signed tokens.
+
+---
+
+## Live domains
+
+The Worker serves `/sitemap.xml`, `/robots.txt`, `/feed.xml`, and `/rss.xml` for every tenant. Posts for `canadavisa.pro`, `moneyblog.site`, and `k6.wiki` are also served at `/<slug>` (the paths those sites already published). `/posts/<slug>` on those three hosts redirects to `/<slug>`. Other tenants keep `/posts/<slug>` as the canonical URL. `wrangler.toml` registers those three apex names as custom domains. Deploying applies that registration. See `docs/cutover.md` before deploying.
+
+`wrangler dev` infers its hostname from the first custom domain, so every local request is served as `canadavisa.pro`. Preview another tenant with `npx wrangler dev --host moneyblog.site` or `npx wrangler dev --host k6.wiki`.

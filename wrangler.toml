@@ -2,6 +2,35 @@ name = "multi-tenant-blog"
 main = "src/index.js"
 compatibility_date = "2026-06-14"
 
+# Logs and traces for the production Worker. Sampling stays on so cutover
+# traffic is visible in the Cloudflare dashboard.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+persist = true
+
+[observability.traces]
+enabled = true
+persist = true
+
+# Custom domains. `wrangler deploy` registers these hostnames and Cloudflare
+# creates the DNS records. This repository has no GitHub Actions workflow, so
+# merging a pull request does not deploy and does not change DNS.
+# Do not deploy until the cutover runbook says the static origin can be replaced.
+[[routes]]
+pattern = "canadavisa.pro"
+custom_domain = true
+
+[[routes]]
+pattern = "moneyblog.site"
+custom_domain = true
+
+[[routes]]
+pattern = "k6.wiki"
+custom_domain = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "multi-tenant-blog-db"

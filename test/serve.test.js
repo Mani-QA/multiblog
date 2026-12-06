@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile, rm } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Miniflare } from 'miniflare';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+let mf;
+let bundleDir;
+
+async function execSql(db, file) {
+  const sql = (await readFile(path.join(root, file), 'utf8'))
+    .split('\n')
+    .filter((line) => !/^\s*--(?:\s|$)/.test(line))
+    .join('\n');
+  const statements = sql
+    .split(/;\s*(?:\n|$)/)
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+  for (const statement of statements) {
+    await db.prepare(statement).run();
+  }
+}
+
+async function get(hostPath, init = {}) {
+  const slash = hostPath.indexOf('/');
+  const host = hostPath.slice(0, slash);
+  const headers = new Headers(init.headers || {});
+  if (!headers.has('host')) headers.set('host', host);
+  const response = await mf.dispatchFetch(`https://${hostPath}`, {
+    redirect: 'manual',
+    ...init,
+    headers
+  });
+  const body = await response.text();
+  return { status: response.status, headers: response.headers, body };
+}
+
+test.before(async () => {
+  bundleDir = path.join(root, '.mf-bundle');
+  await rm(bundleDir, { recursive: true, force: true });
+  await import('node:fs/promises').then(({ mkdir }) => mkdir(bundleDir, { recursive: true }));
+  const bundle = spawn('npx', ['wrangler', 'deploy', '--dry-run', '--outdir', bundleDir], {
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let bundleLog = '';
+  bundle.stdout.on('data', (chunk) => { bundleLog += chunk; });
+  bundle.stderr.on('data', (chunk) => { bundleLog += chunk; });
+  const [bundleCode] = await once(bundle, 'exit');
+  if (bundleCode !== 0) throw new Error(`bundle failed\n${bundleLog}`);
+  const bundled = path.join(bundleDir, 'index.js');
+  const source = await readFile(bundled, 'utf8');
+  const { writeFile, rm: removeFile } = await import('node:fs/promises');
+  await writeFile(bundled, source.replace(/\/\/# sourceMappingURL=.*$/m, ''));
+  await removeFile(path.join(bundleDir, 'index.js.map')).catch(() => {});
+
+  mf = new Miniflare({
+    modules: true,
+    modulesRoot: root,
+    scriptPath: bundled,
+    compatibilityDate: '2026-06-14',
+    d1Databases: { DB: 'multiblog-test' },
+    r2Buckets: ['BUCKET'],
+    bindings: { MCP_AUTH_TOKEN: 'testtoken' }
+  });
+  const db = await mf.getD1Database('DB');
+  await execSql(db, 'schema.sql');
+  await execSql(db, 'test/seed.sql');
+});
+
+test.after(async () => {
+  await mf?.dispose();
+  if (bundleDir) await rm(bundleDir, { recursive: true, force: true });
+});
+
+test('legacy post URLs render SEO tags and editorial dates', async () => {
+  const page = await get('canadavisa.pro/visit-canada');
+  assert.equal(page.status, 200, page.body.slice(0, 300));
+  assert.match(page.body, /<link rel="canonical" href="https:\/\/canadavisa\.pro\/visit-canada" \/>/);
+  assert.match(page.body, /<meta name="description" content="Quotes &amp; &lt;angles&gt;" \/>/);
+  assert.match(page.body, /<meta property="og:title" content="Visit Canada: Tourist Visa, eTA &amp; Super Visa Guide - CanadaVisa\.pro" \/>/);
+  assert.match(page.body, /<meta property="og:description" content="Quotes &amp; &lt;angles&gt;" \/>/);
+  assert.match(page.body, /<meta property="og:image" content="https:\/\/canadavisa\.pro\/images\/visa\.png" \/>/);
+  assert.match(page.body, /<meta name="twitter:card" content="summary_large_image" \/>/);
+  assert.match(page.body, /"@type":"Article"/);
+  assert.match(page.body, /"datePublished":"2026-02-17"/);
+  assert.match(page.body, /alt="Visa stamp photo"/);
+  assert.match(page.body, /Posted on February 17, 2026/);
+  assert.doesNotMatch(page.body, /July 12, 2026/);
+  assert.match(page.body, /So you want to visit Canada/);
+
+  const home = await get('canadavisa.pro/');
+  assert.equal(home.status, 200);
+  assert.match(home.body, /<meta property="og:image" content="https:\/\/canadavisa\.pro\/og-image\.png" \/>/);
+  assert.match(home.body, /href="\/visit-canada"/);
+
+  const moved = await get('canadavisa.pro/posts/visit-canada');
+  assert.equal(moved.status, 301);
+  assert.match(moved.headers.get('location'), /\/visit-canada$/);
+
+  const money = await get('moneyblog.site/budgeting-50-30-20-rule');
+  assert.equal(money.status, 200);
+  assert.match(money.body, /<link rel="canonical" href="https:\/\/moneyblog\.site\/budgeting-50-30-20-rule" \/>/);
+  assert.match(money.body, /"@type":"BlogPosting"/);
+  assert.match(money.body, /"datePublished":"2026-02-10"/);
+  assert.match(money.body, /<meta name="twitter:card" content="summary" \/>/);
+
+  const k6 = await get('k6.wiki/k6-get-started-newbie-guide');
+  assert.equal(k6.status, 200);
+  assert.match(k6.body, /canonical" href="https:\/\/k6\.wiki\/k6-get-started-newbie-guide"/);
+  assert.match(k6.body, /"datePublished":"2026-05-24"/);
+  const category = await get('k6.wiki/execution');
+  assert.equal(category.status, 200, category.body.slice(0, 400));
+  assert.match(category.body, /k6 Workloads &amp; Execution: Open Models &amp; Browser Testing - k6\.wiki/);
+  assert.match(category.body, /href="\/k6-get-started-newbie-guide"/);
+  assert.match(category.body, /"@type":"CollectionPage"/);
+  const alias = await get('k6.wiki/workloads-execution');
+  assert.equal(alias.status, 301);
+  assert.match(alias.headers.get('location'), /\/execution$/);
+});
+
+test('sitemap, robots, and feed keep the live paths', async () => {
+  const robots = await get('canadavisa.pro/robots.txt');
+  assert.equal(robots.status, 200);
+  assert.match(robots.headers.get('content-type'), /text\/plain/);
+  assert.match(robots.body, /User-agent: \*/);
+  assert.match(robots.body, /Sitemap: https:\/\/canadavisa\.pro\/sitemap\.xml/);
+
+  const sitemap = await get('k6.wiki/sitemap.xml');
+  assert.equal(sitemap.status, 200);
+  assert.match(sitemap.headers.get('content-type'), /xml/);
+  assert.match(sitemap.body, /<loc>https:\/\/k6\.wiki\/<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/k6\.wiki\/execution<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/k6\.wiki\/windows<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/k6\.wiki\/k6-get-started-newbie-guide<\/loc>/);
+  assert.doesNotMatch(sitemap.body, /\/posts\/k6-get-started-newbie-guide/);
+
+  const moneyMap = await get('moneyblog.site/sitemap.xml');
+  assert.match(moneyMap.body, /<loc>https:\/\/moneyblog\.site\/budgeting<\/loc>/);
+  assert.match(moneyMap.body, /<loc>https:\/\/moneyblog\.site\/budgeting-50-30-20-rule<\/loc>/);
+
+  const feed = await get('canadavisa.pro/feed.xml');
+  assert.equal(feed.status, 200);
+  assert.match(feed.headers.get('content-type'), /rss\+xml/);
+  assert.match(feed.body, /<link>https:\/\/canadavisa\.pro\/visit-canada<\/link>/);
+  const rss = await get('moneyblog.site/rss.xml');
+  assert.equal(rss.status, 200);
+  assert.match(rss.body, /budgeting-50-30-20-rule/);
+});
+
+test('existing tenants keep /posts and gain a redirect from the bare slug', async () => {
+  const post = await get('qablog.net/posts/quality-assurance-world-of-ai');
+  assert.equal(post.status, 200);
+  assert.match(post.body, /canonical" href="https:\/\/qablog\.net\/posts\/quality-assurance-world-of-ai"/);
+  const bare = await get('qablog.net/plain-note');
+  assert.equal(bare.status, 301);
+  assert.match(bare.headers.get('location'), /\/posts\/plain-note$/);
+  const home = await get('qablog.net/');
+  assert.equal(home.status, 200);
+  assert.match(home.body, /Featured Posts/);
+  assert.match(home.body, /href="\/posts\/quality-assurance-world-of-ai"/);
+});
+
+test('OAuth registration accepts Cursor and Grok and rejects other hosts', async () => {
+  const ok = await get('canadavisa.pro/oauth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Cursor',
+      redirect_uris: [
+        'https://www.cursor.com/callback',
+        'https://cursor.com/callback',
+        'https://grok.com/connectors-oauth-exchange-code/'
+      ],
+      token_endpoint_auth_method: 'none'
+    })
+  });
+  assert.equal(ok.status, 201, ok.body);
+  assert.match(ok.body, /www\.cursor\.com/);
+
+  const blocked = await get('canadavisa.pro/oauth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      redirect_uris: ['https://www.cursor.com.evil.com/callback'],
+      token_endpoint_auth_method: 'none'
+    })
+  });
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.body, /Redirect URI host is not allowed: www\.cursor\.com\.evil\.com/);
+
+  const httpCursor = await get('canadavisa.pro/oauth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      redirect_uris: ['http://www.cursor.com/callback'],
+      token_endpoint_auth_method: 'none'
+    })
+  });
+  assert.equal(httpCursor.status, 400);
+  assert.match(httpCursor.body, /Redirect URI host is not allowed/);
+});
+
+test('create_article rejects a duplicate slug and publishes on the legacy path', async () => {
+  const call = (args) => get('canadavisa.pro/mcp', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer testtoken'
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'create_article', arguments: args }
+    })
+  });
+  const markdown = `---
+title: "Study in Canada"
+description: "Study permits."
+pubDate: "2026-03-02"
+category: "Canadian Immigration"
+---
+Bring a PAL.
+`;
+  const created = await call({
+    blog_id: 'b-ca',
+    title: 'Study in Canada',
+    slug: 'study-in-canada',
+    markdown_content: markdown,
+    status: 'published'
+  });
+  assert.equal(created.status, 200, created.body);
+  assert.match(created.body, /success/);
+
+  const duplicate = await call({
+    blog_id: 'b-ca',
+    title: 'Study in Canada again',
+    slug: 'study-in-canada',
+    markdown_content: markdown,
+    status: 'published'
+  });
+  assert.equal(duplicate.status, 409, duplicate.body);
+  assert.match(duplicate.body, /already exists/);
+
+  const page = await get('canadavisa.pro/study-in-canada');
+  assert.equal(page.status, 200);
+  assert.match(page.body, /"datePublished":"2026-03-02"/);
+  assert.match(page.body, /Bring a PAL/);
+  const listed = await get('canadavisa.pro/');
+  assert.match(listed.body, /href="\/study-in-canada"/);
+});

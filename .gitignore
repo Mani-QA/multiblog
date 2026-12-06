@@ -3,6 +3,7 @@ node_modules/
 
 # Wrangler cache and local database/R2 emulation states
 .wrangler/
+.mf-bundle/
 
 # Local environment secrets and variables
 .dev.vars
@@ -15,3 +16,4 @@ yarn-error.log*
 *.log
 package-lock.json.backup
 seed.sql
+!test/seed.sql

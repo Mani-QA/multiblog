@@ -150,6 +150,6 @@ The platform relies on two primary tables in Cloudflare D1 SQL:
 
 ## Live domains
 
-The Worker serves `/sitemap.xml`, `/robots.txt`, `/feed.xml`, and `/rss.xml` for every tenant. Posts for `canadavisa.pro`, `moneyblog.site`, and `k6.wiki` are also served at `/<slug>` (the paths those sites already published). `/posts/<slug>` on those three hosts redirects to `/<slug>`. Other tenants keep `/posts/<slug>` as the canonical URL. `wrangler.toml` registers those three apex names as custom domains. Deploying applies that registration. See `docs/cutover.md` before deploying.
+The Worker serves `/sitemap.xml`, `/robots.txt`, `/feed.xml`, and `/rss.xml` for every tenant. Posts for `canadavisa.pro`, `moneyblog.site`, and `k6.wiki` are also served at `/<slug>` (the paths those sites already published). `/posts/<slug>` on those three hosts redirects to `/<slug>`. Other tenants keep `/posts/<slug>` as the canonical URL. `wrangler.toml` keeps `workers.dev` on and registers the apex custom domains `thuriha.com`, `canadavisa.pro`, `moneyblog.site`, and `k6.wiki`. Those domains are already live. See `docs/cutover.md`.
 
-`wrangler dev` infers its hostname from the first custom domain, so every local request is served as `canadavisa.pro`. Preview another tenant with `npx wrangler dev --host moneyblog.site` or `npx wrangler dev --host k6.wiki`.
+`wrangler dev` infers its hostname from the first custom domain, so every local request is served as `thuriha.com`. Preview another tenant with `npx wrangler dev --host canadavisa.pro`, `npx wrangler dev --host moneyblog.site`, or `npx wrangler dev --host k6.wiki`.

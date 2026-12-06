@@ -1,6 +1,7 @@
 name = "multi-tenant-blog"
 main = "src/index.js"
 compatibility_date = "2026-06-14"
+workers_dev = true
 
 # Logs and traces for the production Worker. Sampling stays on so cutover
 # traffic is visible in the Cloudflare dashboard.
@@ -15,10 +16,15 @@ persist = true
 enabled = true
 persist = true
 
-# Custom domains. `wrangler deploy` registers these hostnames and Cloudflare
-# creates the DNS records. This repository has no GitHub Actions workflow, so
-# merging a pull request does not deploy and does not change DNS.
-# Do not deploy until the cutover runbook says the static origin can be replaced.
+# Custom domains already attached in production (version
+# 46125734-f661-4a61-82da-8d9bbce0ff72). Each apex has a Cloudflare-created
+# proxied AAAA record and no CNAME. A plain `npx wrangler deploy` keeps
+# workers.dev and these hostnames. Merging does not deploy and does not
+# change DNS. There is no GitHub Actions workflow.
+[[routes]]
+pattern = "thuriha.com"
+custom_domain = true
+
 [[routes]]
 pattern = "canadavisa.pro"
 custom_domain = true

@@ -85,6 +85,14 @@ category: "Credit Scores"
 ---
 Scores range from 300 to 900.
 ', 1604102400, 'published'),
+('a-eq', 'b-bank', 'eq-bank-earn-25-and-230-interest', 'EQ Bank - Earn $25 and 2.30% interest', '---
+title: "EQ Bank - Earn $25 and 2.30% interest"
+description: "High-interest savings."
+pubDate: "2017-06-17"
+category: "Bank Accounts"
+---
+EQ Bank pays interest from day one.
+', 1497657600, 'published'),
 ('a-bbudget', 'b-bank', 'budgeting-basics', 'Budgeting Basics', '---
 title: "Budgeting Basics"
 description: "Write the budget down."

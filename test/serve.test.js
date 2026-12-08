@@ -274,6 +274,17 @@ test('bankingblog.net keeps Hugo URLs on that host only', async () => {
   const nestedBare = await get('bankingblog.net/all-about-home/tenant-insurance');
   assert.equal(nestedBare.status, 301);
   assert.match(nestedBare.headers.get('location'), /\/all-about-home-tenant-insurance$/);
+  const eqDot = await get('bankingblog.net/eq-bank-earn-25-and-1.7-interest');
+  assert.equal(eqDot.status, 301);
+  assert.match(eqDot.headers.get('location'), /\/eq-bank-earn-25-and-230-interest$/);
+  assert.doesNotMatch(eqDot.headers.get('location'), /1\.7-interest/);
+  const eqHtml = await get('bankingblog.net/eq-bank-earn-25-and-1.7-interest.html');
+  assert.equal(eqHtml.status, 301);
+  assert.match(eqHtml.headers.get('location'), /\/eq-bank-earn-25-and-230-interest$/);
+  assert.doesNotMatch(eqHtml.headers.get('location'), /1\.7-interest/);
+  const eqPost = await get('bankingblog.net/eq-bank-earn-25-and-230-interest');
+  assert.equal(eqPost.status, 200);
+  assert.match(eqPost.body, /canonical" href="https:\/\/bankingblog\.net\/eq-bank-earn-25-and-230-interest"/);
   const flat = await get('bankingblog.net/vanguard-etfs-for-rrsp-tfsa');
   assert.equal(flat.status, 200);
   assert.match(flat.body, /canonical" href="https:\/\/bankingblog\.net\/vanguard-etfs-for-rrsp-tfsa"/);
@@ -336,6 +347,15 @@ test('bankingblog.net keeps Hugo URLs on that host only', async () => {
   const rootImage = await get('bankingblog.net/main.jpg');
   assert.equal(rootImage.status, 301);
   assert.match(rootImage.headers.get('location'), /\/images\/main\.jpg$/);
+  const booksImage = await get('bankingblog.net/personal-finance-books.png');
+  assert.equal(booksImage.status, 301);
+  assert.match(booksImage.headers.get('location'), /\/images\/personal-finance-books\.png$/);
+  const monitorPng = await get('bankingblog.net/img/posts/Monitor-Investments.png');
+  assert.equal(monitorPng.status, 301);
+  assert.match(monitorPng.headers.get('location'), /\/images\/Monitor-Investments\.png$/);
+  const monitorGif = await get('bankingblog.net/Monitor-Investments.gif');
+  assert.equal(monitorGif.status, 301);
+  assert.match(monitorGif.headers.get('location'), /\/images\/Monitor-Investments\.gif$/);
 
   const google = await get('bankingblog.net/google65d8136f01d0ede7.html');
   assert.equal(google.status, 200);

@@ -27,6 +27,12 @@ const BANKING_NESTED_POSTS = {
   "all-about-home/tenant-insurance": "/all-about-home-tenant-insurance"
 };
 
+// The MCP rejects a dot in a slug, so this Hugo post cannot keep its old name.
+// Checked after .html is removed, so both forms skip the dotted path.
+const BANKING_SLUG_ALIASES = {
+  "eq-bank-earn-25-and-1.7-interest": "/eq-bank-earn-25-and-230-interest"
+};
+
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|svg|ico)$/i;
 
 // Public path segment -> category key produced by parseCategoriesList.
@@ -255,6 +261,7 @@ function bankingCleanRedirect(pathname, categories, slugSet) {
   const clean = pathname.replace(/^\/+|\/+$/g, "");
   if (!clean || clean === "404") return null;
   if (BANKING_NESTED_POSTS[clean]) return BANKING_NESTED_POSTS[clean];
+  if (BANKING_SLUG_ALIASES[clean]) return BANKING_SLUG_ALIASES[clean];
   if (clean === "index") return "/";
   // Hugo published directory indexes for its theme assets. They are not pages.
   if (clean === "css" || clean === "js" || clean === "webfonts" || /^(?:css|js|webfonts)\/index$/.test(clean)) {

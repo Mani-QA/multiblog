@@ -45,6 +45,25 @@ test('bankingblog Hugo paths redirect only for that host map', () => {
   assert.deepEqual(legacy('/vanguard-etfs-for-rrsp/tfsa.html'), { type: 'redirect', location: '/vanguard-etfs-for-rrsp-tfsa' });
   assert.deepEqual(legacy('/all-about-home/tenant-insurance'), { type: 'redirect', location: '/all-about-home-tenant-insurance' });
   assert.deepEqual(legacy('/all-about-home/tenant-insurance.html'), { type: 'redirect', location: '/all-about-home-tenant-insurance' });
+  assert.deepEqual(legacy('/eq-bank-earn-25-and-1.7-interest'), { type: 'redirect', location: '/eq-bank-earn-25-and-230-interest' });
+  assert.deepEqual(legacy('/eq-bank-earn-25-and-1.7-interest.html'), { type: 'redirect', location: '/eq-bank-earn-25-and-230-interest' });
+  assert.equal(legacy('/eq-bank-earn-25-and-230-interest', [...bankingSlugs, 'eq-bank-earn-25-and-230-interest']), null);
+
+  const finalSlugs = [
+    'credit-scores',
+    'vanguard-etfs-for-rrsp-tfsa',
+    'all-about-home-tenant-insurance',
+    '7-baby-steps-to-financial-success-dave-ramsay'
+  ];
+  for (const slug of finalSlugs) {
+    const known = [...bankingSlugs, slug];
+    assert.equal(legacy(`/${slug}`, known), null, slug);
+    assert.deepEqual(legacy(`/${slug}.html`, known), { type: 'redirect', location: `/${slug}` }, slug);
+  }
+  assert.deepEqual(legacy('/Monitor-Investments.png'), { type: 'redirect', location: '/images/Monitor-Investments.png' });
+  assert.deepEqual(legacy('/Monitor-Investments.gif'), { type: 'redirect', location: '/images/Monitor-Investments.gif' });
+  assert.deepEqual(legacy('/img/posts/Monitor-Investments.png'), { type: 'redirect', location: '/images/Monitor-Investments.png' });
+  assert.deepEqual(legacy('/img/posts/Monitor-Investments.gif'), { type: 'redirect', location: '/images/Monitor-Investments.gif' });
 
   assert.deepEqual(legacy('/index.xml'), { type: 'redirect', location: '/feed.xml' });
   assert.deepEqual(legacy('/bank-accounts/index.xml'), { type: 'redirect', location: '/feed.xml' });

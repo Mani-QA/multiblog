@@ -158,9 +158,15 @@ export function renderSitemap({ blog, origin, articles, categories }) {
       priority: "1.0"
     }
   ];
+  const postLocs = new Set(
+    articles.map((article) => `${origin}${canonicalPostPath(blog.domain, article.slug)}`)
+  );
   for (const key of Object.keys(categories)) {
+    const loc = `${origin}${categoryPublicPath(blog.domain, key)}`;
+    // A Hugo post can share a path with a category (bankingblog.net/credit-scores).
+    if (postLocs.has(loc)) continue;
     urls.push({
-      loc: `${origin}${categoryPublicPath(blog.domain, key)}`,
+      loc,
       lastmod: latestLastmod(articles.filter((article) => article.categoryKey === key)),
       changefreq: "monthly",
       priority: "0.8"

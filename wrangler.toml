@@ -37,6 +37,16 @@ custom_domain = true
 pattern = "k6.wiki"
 custom_domain = true
 
+# bankingblog.net moved from Netlify (Hugo) on 2026-12-08. www redirects to the
+# apex inside the Worker.
+[[routes]]
+pattern = "bankingblog.net"
+custom_domain = true
+
+[[routes]]
+pattern = "www.bankingblog.net"
+custom_domain = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "multi-tenant-blog-db"

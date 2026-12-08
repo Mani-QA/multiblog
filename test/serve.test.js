@@ -44,8 +44,10 @@ test.before(async () => {
   bundleDir = path.join(root, '.mf-bundle');
   await rm(bundleDir, { recursive: true, force: true });
   await import('node:fs/promises').then(({ mkdir }) => mkdir(bundleDir, { recursive: true }));
-  const bundle = spawn('npx', ['wrangler', 'deploy', '--dry-run', '--outdir', bundleDir], {
+  const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const bundle = spawn(npxBin, ['wrangler', 'deploy', '--dry-run', '--outdir', bundleDir], {
     cwd: root,
+    shell: process.platform === 'win32',
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let bundleLog = '';
@@ -387,4 +389,146 @@ test('bankingblog.net keeps Hugo URLs on that host only', async () => {
   const qaPost = await get('qablog.net/posts/plain-note');
   assert.equal(qaPost.status, 200);
   assert.match(qaPost.body, /canonical" href="https:\/\/qablog\.net\/posts\/plain-note"/);
+});
+
+test('site.config themes, conditional disclaimers, sidebar cap, TOC, and tag pages', async () => {
+  // 1. Per-site theme tokens & conditional disclaimer
+  const moneyHome = await get('moneyblog.site/');
+  assert.equal(moneyHome.status, 200);
+  assert.match(moneyHome.body, /--brand:#0F5132/);
+  assert.match(moneyHome.body, /SEBI-registered investment advisor/);
+
+  const k6Home = await get('k6.wiki/');
+  assert.equal(k6Home.status, 200);
+  assert.match(k6Home.body, /--brand:#4338CA/);
+  assert.doesNotMatch(k6Home.body, /footer-disclaimer/);
+
+  // 2. Seed 7 articles on moneyblog.site and verify sidebar stays capped at 5
+  const db = await mf.getD1Database('DB');
+  for (let i = 1; i <= 6; i++) {
+    const slug = `extra-guide-${i}`;
+    const md = `---
+title: "Extra Guide ${i}"
+description: "Guide ${i} summary."
+pubDate: "2026-04-0${i}"
+category: "Investments"
+tags: ["index funds", "sip"]
+series: "India Wealth Blueprint"
+seriesOrder: ${i}
+---
+## First Section
+
+Some prose here.
+
+### Sub Section
+
+| Asset | Return |
+| --- | --- |
+| Nifty 50 | 12.4% |
+
+\`\`\`js
+const sip = 10000;
+\`\`\`
+`;
+    await db.prepare(
+      'INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).bind(`a-extra-${i}`, 'b-money', slug, `Extra Guide ${i}`, md, 1784000000 + i, 'published').run();
+  }
+
+  const populatedHome = await get('moneyblog.site/');
+  assert.equal(populatedHome.status, 200);
+  const sidebarItems = populatedHome.body.match(/class="sidebar-item"/g) || [];
+  assert.equal(sidebarItems.length, 5, `expected strictly 5 sidebar items, got ${sidebarItems.length}`);
+  assert.match(populatedHome.body, /India Wealth Blueprint/);
+  assert.match(populatedHome.body, /id="search-index"/);
+
+  // 3. Individual article TOC, table-scroll, code-block, series box, and mobile details TOC
+  const richArticle = await get('moneyblog.site/extra-guide-1');
+  assert.equal(richArticle.status, 200);
+  assert.match(richArticle.body, /class="article-toc-rail"/);
+  assert.match(richArticle.body, /class="mobile-toc"/);
+  assert.match(richArticle.body, /id="first-section"/);
+  assert.match(richArticle.body, /class="table-scroll"/);
+  assert.match(richArticle.body, /data-copy-code/);
+  assert.match(richArticle.body, /Part 1 of 6 in India Wealth Blueprint/);
+
+  // 4. Tag page routing and 404 for unknown tag
+  const tagPage = await get('moneyblog.site/tags/index-funds');
+  assert.equal(tagPage.status, 200);
+  assert.match(tagPage.body, /index funds/);
+  assert.match(tagPage.body, /href="\/extra-guide-1"/);
+
+  const missingTag = await get('moneyblog.site/tags/nonexistent-tag');
+  assert.equal(missingTag.status, 404);
+});
+
+test('filters missing R2 cover images and spotlights valid lead cover images', async () => {
+  const db = await mf.getD1Database('DB');
+  const bucket = await mf.getR2Bucket('BUCKET');
+
+  await bucket.put('b-k6/real-cover.png', new Uint8Array([137, 80, 78, 71]), {
+    httpMetadata: { contentType: 'image/png' }
+  });
+
+  await db.prepare(
+    'INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(
+    'a-k6-real',
+    'b-k6',
+    'k6-real-image',
+    'k6 Real Cover Guide',
+    `---
+title: "k6 Real Cover Guide"
+description: "Has a real image in R2."
+pubDate: "2026-06-15"
+category: "Observability"
+coverImage: "/images/real-cover.png"
+coverAlt: "Real tracing graph"
+---
+## Telemetry
+
+Works cleanly.
+`,
+    1784100000,
+    'published'
+  ).run();
+
+  await db.prepare(
+    'INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(
+    'a-k6-missing',
+    'b-k6',
+    'k6-missing-image',
+    'k6 Missing Cover Guide',
+    `---
+title: "k6 Missing Cover Guide"
+description: "References a missing image."
+pubDate: "2026-06-14"
+category: "Architecture"
+coverImage: "/images/missing-cover.png"
+coverAlt: "Should not render"
+---
+## Engine
+
+Clean typographic card.
+`,
+    1784090000,
+    'published'
+  ).run();
+
+  const k6Home = await get('k6.wiki/');
+  assert.equal(k6Home.status, 200);
+  assert.match(k6Home.body, /src="\/images\/real-cover\.png"/);
+  assert.match(k6Home.body, /class="hero-feature-thumb"/);
+  assert.doesNotMatch(k6Home.body, /src="\/images\/missing-cover\.png"/);
+
+  const missingArticle = await get('k6.wiki/k6-missing-image');
+  assert.equal(missingArticle.status, 200);
+  assert.doesNotMatch(missingArticle.body, /src="\/images\/missing-cover\.png"/);
+  assert.doesNotMatch(missingArticle.body, /class="article-cover"/);
+
+  const realArticle = await get('k6.wiki/k6-real-image');
+  assert.equal(realArticle.status, 200);
+  assert.match(realArticle.body, /src="\/images\/real-cover\.png"/);
+  assert.match(realArticle.body, /class="article-cover"/);
 });

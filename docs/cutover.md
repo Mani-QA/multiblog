@@ -28,3 +28,7 @@ To put one site back on Pages:
 3. If the Worker script itself is bad, `npx wrangler rollback` returns the previous Worker version. Rollback does not restore DNS, and it does not change D1.
 
 `thuriha.com` was already on this Worker before the 6 Dec 2026 move. Leave it attached unless that domain is part of the rollback you intend. Rolling the script back to the git history from before the OAuth recovery removes OAuth from `/mcp`.
+
+## bankingblog.net is not attached
+
+The Worker knows how to serve `bankingblog.net` (posts at `/<slug>`, Hugo `.html` and listing redirects, the Google verification file, and `/img/` image redirects). The apex is not in `wrangler.toml` and must stay out until the owner switches the domain. A `custom_domain` route makes the next `npx wrangler deploy` attach the hostname and create a Cloudflare DNS record. Do not change DNS, do not attach the custom domain, and do not edit the email records from this repo. When the owner is ready, attach the apex only, the same way the other tenants are attached. `www` is not required; if a `www` request reaches the Worker and the apex row exists, it 301s to the apex.

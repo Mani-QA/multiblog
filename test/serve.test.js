@@ -255,3 +255,136 @@ Bring a PAL.
   const listed = await get('canadavisa.pro/');
   assert.match(listed.body, /href="\/study-in-canada"/);
 });
+
+test('bankingblog.net keeps Hugo URLs on that host only', async () => {
+  const post = await get('bankingblog.net/tfsa-vs-rrsp');
+  assert.equal(post.status, 200, post.body.slice(0, 300));
+  assert.match(post.body, /<link rel="canonical" href="https:\/\/bankingblog\.net\/tfsa-vs-rrsp" \/>/);
+  assert.match(post.body, /<meta property="og:url" content="https:\/\/bankingblog\.net\/tfsa-vs-rrsp" \/>/);
+  assert.match(post.body, /TFSA and RRSP are both buckets/);
+  assert.match(post.body, /href="\/budgeting-basics"/);
+
+  const html = await get('bankingblog.net/tfsa-vs-rrsp.html');
+  assert.equal(html.status, 301);
+  assert.match(html.headers.get('location'), /\/tfsa-vs-rrsp$/);
+
+  const nested = await get('bankingblog.net/vanguard-etfs-for-rrsp/tfsa.html?utm=old');
+  assert.equal(nested.status, 301);
+  assert.match(nested.headers.get('location'), /\/vanguard-etfs-for-rrsp-tfsa\?utm=old$/);
+  const nestedBare = await get('bankingblog.net/all-about-home/tenant-insurance');
+  assert.equal(nestedBare.status, 301);
+  assert.match(nestedBare.headers.get('location'), /\/all-about-home-tenant-insurance$/);
+  const eqDot = await get('bankingblog.net/eq-bank-earn-25-and-1.7-interest');
+  assert.equal(eqDot.status, 301);
+  assert.match(eqDot.headers.get('location'), /\/eq-bank-earn-25-and-230-interest$/);
+  assert.doesNotMatch(eqDot.headers.get('location'), /1\.7-interest/);
+  const eqHtml = await get('bankingblog.net/eq-bank-earn-25-and-1.7-interest.html');
+  assert.equal(eqHtml.status, 301);
+  assert.match(eqHtml.headers.get('location'), /\/eq-bank-earn-25-and-230-interest$/);
+  assert.doesNotMatch(eqHtml.headers.get('location'), /1\.7-interest/);
+  const eqPost = await get('bankingblog.net/eq-bank-earn-25-and-230-interest');
+  assert.equal(eqPost.status, 200);
+  assert.match(eqPost.body, /canonical" href="https:\/\/bankingblog\.net\/eq-bank-earn-25-and-230-interest"/);
+  const flat = await get('bankingblog.net/vanguard-etfs-for-rrsp-tfsa');
+  assert.equal(flat.status, 200);
+  assert.match(flat.body, /canonical" href="https:\/\/bankingblog\.net\/vanguard-etfs-for-rrsp-tfsa"/);
+
+  const scores = await get('bankingblog.net/credit-scores');
+  assert.equal(scores.status, 200);
+  assert.match(scores.body, /Scores range from 300 to 900/);
+  assert.match(scores.body, /canonical" href="https:\/\/bankingblog\.net\/credit-scores"/);
+  assert.doesNotMatch(scores.body, /Read More/);
+  const scoresHtml = await get('bankingblog.net/credit-scores.html');
+  assert.equal(scoresHtml.status, 301);
+  assert.match(scoresHtml.headers.get('location'), /\/credit-scores$/);
+  const postsAlias = await get('bankingblog.net/posts/credit-scores');
+  assert.equal(postsAlias.status, 301);
+  assert.match(postsAlias.headers.get('location'), /\/credit-scores$/);
+
+  const home = await get('bankingblog.net/');
+  assert.equal(home.status, 200);
+  assert.match(home.body, /<title>BankingBlog - Guide to Canadian Bank Accounts, Credit Cards and Investments<\/title>/);
+  assert.match(home.body, /href="\/tfsa-vs-rrsp"/);
+  assert.doesNotMatch(home.body, /\/posts\/tfsa-vs-rrsp/);
+
+  const category = await get('bankingblog.net/bank-accounts');
+  assert.equal(category.status, 200);
+  assert.match(category.body, /<title>Bank Accounts<\/title>/);
+  const categoryHtml = await get('bankingblog.net/personal-finance.html');
+  assert.equal(categoryHtml.status, 301);
+  assert.match(categoryHtml.headers.get('location'), /\/personal-finance$/);
+  const categoryPage = await get('bankingblog.net/personal-finance/page/8');
+  assert.equal(categoryPage.status, 301);
+  assert.match(categoryPage.headers.get('location'), /\/personal-finance$/);
+
+  const listings = [
+    ['/index.xml', '/feed.xml'],
+    ['/posts/index.xml', '/feed.xml'],
+    ['/index.html', '/'],
+    ['/posts', '/'],
+    ['/posts.html', '/'],
+    ['/posts/page/14.html', '/'],
+    ['/page/2', '/'],
+    ['/tags', '/'],
+    ['/tags/investing', '/'],
+    ['/categories', '/'],
+    ['/categories/page/2.html', '/'],
+    ['/categories/investments', '/investments'],
+    ['/insurance', '/personal-finance'],
+    ['/insurance/page/1.html', '/personal-finance'],
+    ['/personal-finance-books', '/personal-finance'],
+    ['/personal-finance-books.html', '/personal-finance']
+  ];
+  for (const [path, location] of listings) {
+    const response = await get(`bankingblog.net${path}`);
+    assert.equal(response.status, 301, path);
+    assert.match(response.headers.get('location'), new RegExp(`${location.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), path);
+  }
+
+  const image = await get('bankingblog.net/img/posts/TFSAvsRRSP.jpg');
+  assert.equal(image.status, 301);
+  assert.match(image.headers.get('location'), /\/images\/TFSAvsRRSP\.jpg$/);
+  const rootImage = await get('bankingblog.net/main.jpg');
+  assert.equal(rootImage.status, 301);
+  assert.match(rootImage.headers.get('location'), /\/images\/main\.jpg$/);
+  const booksImage = await get('bankingblog.net/personal-finance-books.png');
+  assert.equal(booksImage.status, 301);
+  assert.match(booksImage.headers.get('location'), /\/images\/personal-finance-books\.png$/);
+  const monitorPng = await get('bankingblog.net/img/posts/Monitor-Investments.png');
+  assert.equal(monitorPng.status, 301);
+  assert.match(monitorPng.headers.get('location'), /\/images\/Monitor-Investments\.png$/);
+  const monitorGif = await get('bankingblog.net/Monitor-Investments.gif');
+  assert.equal(monitorGif.status, 301);
+  assert.match(monitorGif.headers.get('location'), /\/images\/Monitor-Investments\.gif$/);
+
+  const google = await get('bankingblog.net/google65d8136f01d0ede7.html');
+  assert.equal(google.status, 200);
+  assert.equal(google.body, 'google-site-verification: google65d8136f01d0ede7.html');
+  assert.match(google.headers.get('content-type'), /text\/html/);
+
+  const sitemap = await get('bankingblog.net/sitemap.xml');
+  assert.equal(sitemap.status, 200);
+  assert.match(sitemap.body, /<loc>https:\/\/bankingblog\.net\/tfsa-vs-rrsp<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/bankingblog\.net\/bank-accounts<\/loc>/);
+  assert.match(sitemap.body, /<loc>https:\/\/bankingblog\.net\/personal-finance<\/loc>/);
+  assert.equal((sitemap.body.match(/credit-scores/g) || []).length, 1);
+  assert.doesNotMatch(sitemap.body, /\/posts\/tfsa-vs-rrsp/);
+  const feed = await get('bankingblog.net/feed.xml');
+  assert.match(feed.body, /<link>https:\/\/bankingblog\.net\/tfsa-vs-rrsp<\/link>/);
+  assert.match(feed.body, /<atom:link href="https:\/\/bankingblog\.net\/feed\.xml"/);
+
+  const otherHtml = await get('qablog.net/plain-note.html');
+  assert.equal(otherHtml.status, 404);
+  const otherXml = await get('canadavisa.pro/index.xml');
+  assert.equal(otherXml.status, 404);
+  const otherImg = await get('moneyblog.site/img/posts/a.jpg');
+  assert.equal(otherImg.status, 404);
+  const otherGoogle = await get('k6.wiki/google65d8136f01d0ede7.html');
+  assert.equal(otherGoogle.status, 404);
+  const moneyInsurance = await get('moneyblog.site/insurance');
+  assert.equal(moneyInsurance.status, 200);
+  assert.match(moneyInsurance.body, /Insurance - MoneyBlog/);
+  const qaPost = await get('qablog.net/posts/plain-note');
+  assert.equal(qaPost.status, 200);
+  assert.match(qaPost.body, /canonical" href="https:\/\/qablog\.net\/posts\/plain-note"/);
+});

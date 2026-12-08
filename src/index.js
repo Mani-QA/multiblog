@@ -8,6 +8,9 @@ import {
   categoryPublicPath,
   resolveCategoryKey,
   isLegacyPostHost,
+  isBankingLegacyHost,
+  bankingLegacyTarget,
+  BANKING_GOOGLE_BODY,
   homePageMeta,
   categoryPageMeta,
   defaultOgPath
@@ -351,6 +354,21 @@ app.get('*', async (c) => {
     });
   }
 
+  if (isBankingLegacyHost(blog.domain)) {
+    const legacy = bankingLegacyTarget(path, blogCategories, articles.map((article) => article.slug));
+    if (legacy?.type === 'verification') {
+      return new Response(BANKING_GOOGLE_BODY, {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400'
+        }
+      });
+    }
+    if (legacy?.type === 'redirect') {
+      return c.redirect(`${legacy.location}${url.search}`, 301);
+    }
+  }
+
   const postHref = (slug) => canonicalPostPath(blog.domain, slug);
 
   const miniPostsHtml = articles.slice(0, 10).map(p => `
@@ -462,7 +480,16 @@ app.get('*', async (c) => {
   }
 
   const cleanPath = path.replace(/^\/|\/$/g, '');
-  const categoryKey = resolveCategoryKey(blog.domain, cleanPath, blogCategories);
+  let categoryKey = resolveCategoryKey(blog.domain, cleanPath, blogCategories);
+  // Hugo served /credit-scores as the post. The Credit Scores category uses
+  // that same path, so on this host the post keeps the URL.
+  if (
+    categoryKey &&
+    isBankingLegacyHost(blog.domain) &&
+    articles.some((article) => article.slug === cleanPath)
+  ) {
+    categoryKey = null;
+  }
   const isHome = path === '/';
 
   if (isHome || categoryKey) {

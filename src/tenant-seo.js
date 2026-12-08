@@ -1,13 +1,39 @@
-// Presentation for the three static blogs moving onto this Worker.
+// Presentation for the static blogs moving onto this Worker.
 // Category aliases keep the live sitemap paths. Editorial titles and
 // descriptions are the ones currently served, so cutover does not rewrite
 // the snippets search engines already have.
+//
+// bankingblog.net is prepared here but is not a Cloudflare custom domain yet.
+// The owner attaches the apex and moves DNS. Do not add it to wrangler routes.
 
 export const LEGACY_POST_HOSTS = new Set([
   "canadavisa.pro",
   "moneyblog.site",
-  "k6.wiki"
+  "k6.wiki",
+  "bankingblog.net"
 ]);
+
+export const BANKING_HOST = "bankingblog.net";
+
+// Exact body of the old Google Search Console file (53 bytes, no trailing newline).
+export const BANKING_GOOGLE_PATH = "/google65d8136f01d0ede7.html";
+export const BANKING_GOOGLE_BODY = "google-site-verification: google65d8136f01d0ede7.html";
+
+const BANKING_DESCRIPTION = "Guide to Personal finance, bank accounts, credit cards, credit scores, line of credit and loan.";
+
+// Hugo nested posts that cannot keep a slash in a MultiBlog slug.
+const BANKING_NESTED_POSTS = {
+  "vanguard-etfs-for-rrsp/tfsa": "/vanguard-etfs-for-rrsp-tfsa",
+  "all-about-home/tenant-insurance": "/all-about-home-tenant-insurance"
+};
+
+// The MCP rejects a dot in a slug, so this Hugo post cannot keep its old name.
+// Checked after .html is removed, so both forms skip the dotted path.
+const BANKING_SLUG_ALIASES = {
+  "eq-bank-earn-25-and-1.7-interest": "/eq-bank-earn-25-and-230-interest"
+};
+
+const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|svg|ico)$/i;
 
 // Public path segment -> category key produced by parseCategoriesList.
 const CATEGORY_ALIASES = {
@@ -32,6 +58,11 @@ const HOME = {
     title: "k6.wiki - The Independent Blueprint for Modern Load Testing & k6 Performance Engineering",
     description: "Your complete guide to Grafana k6 performance engineering. Technical deep dives on Sobek engines, workloads, custom xk6 extensions, time-series metrics, and Windows operations.",
     siteDescription: "Your complete guide to Grafana k6 performance engineering covering virtual machines, concurrency runtimes, chaos extensions, time-series metrics, and Windows operations."
+  },
+  "bankingblog.net": {
+    title: "BankingBlog - Guide to Canadian Bank Accounts, Credit Cards and Investments",
+    description: BANKING_DESCRIPTION,
+    siteDescription: BANKING_DESCRIPTION
   }
 };
 
@@ -87,6 +118,32 @@ const CATEGORY_PAGES = {
       title: "k6 Windows Operations: Setups, Compiles & Frameworks - k6.wiki",
       description: "Discover advanced Windows operational guides for Grafana k6. Learn about package managers, PowerShell env scopes, local compilations, and modular frameworks."
     }
+  },
+  "bankingblog.net": {
+    "personal-finance": {
+      title: "Personal Finance",
+      description: BANKING_DESCRIPTION
+    },
+    "bank-accounts": {
+      title: "Bank Accounts",
+      description: BANKING_DESCRIPTION
+    },
+    "credit-cards": {
+      title: "Credit Cards",
+      description: BANKING_DESCRIPTION
+    },
+    "credit-scores": {
+      title: "Credit Scores",
+      description: BANKING_DESCRIPTION
+    },
+    investments: {
+      title: "Investments",
+      description: BANKING_DESCRIPTION
+    },
+    remittance: {
+      title: "Remittance",
+      description: BANKING_DESCRIPTION
+    }
   }
 };
 
@@ -104,6 +161,10 @@ const DEFAULT_OG = {
 
 export function isLegacyPostHost(domain) {
   return LEGACY_POST_HOSTS.has(domain);
+}
+
+export function isBankingLegacyHost(domain) {
+  return domain === BANKING_HOST;
 }
 
 export function canonicalPostPath(domain, slug) {
@@ -144,4 +205,101 @@ export function authorSchemaType(domain) {
 
 export function defaultOgPath(domain) {
   return DEFAULT_OG[domain] || "";
+}
+
+function personalFinancePath(categories) {
+  const key = resolveCategoryKey(BANKING_HOST, "personal-finance", categories);
+  return key ? categoryPublicPath(BANKING_HOST, key) : "/";
+}
+
+function categoryOrHome(segment, categories) {
+  if (segment === "insurance") return personalFinancePath(categories);
+  const key = resolveCategoryKey(BANKING_HOST, segment, categories);
+  return key ? categoryPublicPath(BANKING_HOST, key) : "/";
+}
+
+function stripHtml(pathname) {
+  if (!pathname.endsWith(".html")) return pathname;
+  const next = pathname.slice(0, -".html".length);
+  if (next === "" || next === "/index") return "/";
+  return next;
+}
+
+function imageBasename(pathname) {
+  const last = pathname.split("/").pop() || "";
+  let name = last;
+  try {
+    name = decodeURIComponent(last);
+  } catch {
+    return null;
+  }
+  if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\") || name.includes("\0")) {
+    return null;
+  }
+  return name;
+}
+
+// Old inline images lived at /img/... and a few files lived at the site root.
+// R2 for this blog is flat, keyed by basename, and served at /images/<file>.
+function bankingImagePath(pathname) {
+  if (pathname.startsWith("/images/") || pathname === "/og-image.png") return null;
+  if (pathname.startsWith("/img/")) {
+    const name = imageBasename(pathname);
+    if (!name) return null;
+    return `/images/${encodeURIComponent(name)}`;
+  }
+  if (!IMAGE_EXTENSION.test(pathname)) return null;
+  const name = imageBasename(pathname);
+  if (!name || !IMAGE_EXTENSION.test(name)) return null;
+  return `/images/${encodeURIComponent(name)}`;
+}
+
+// Where a Hugo path should send a browser. Returns null when the normal
+// post and category renderer should handle the request.
+function bankingCleanRedirect(pathname, categories, slugSet) {
+  if (!pathname || pathname === "/") return null;
+  const clean = pathname.replace(/^\/+|\/+$/g, "");
+  if (!clean || clean === "404") return null;
+  if (BANKING_NESTED_POSTS[clean]) return BANKING_NESTED_POSTS[clean];
+  if (BANKING_SLUG_ALIASES[clean]) return BANKING_SLUG_ALIASES[clean];
+  if (clean === "index") return "/";
+  // Hugo published directory indexes for its theme assets. They are not pages.
+  if (clean === "css" || clean === "js" || clean === "webfonts" || /^(?:css|js|webfonts)\/index$/.test(clean)) {
+    return "/";
+  }
+  if (!clean.includes("/") && slugSet.has(clean)) return null;
+  if (clean === "posts" || /^posts\/page\/[^/]+$/.test(clean)) return "/";
+  if (/^page\/[^/]+$/.test(clean)) return "/";
+  if (clean === "tags" || clean.startsWith("tags/")) return "/";
+  if (clean === "categories" || /^categories\/page\/[^/]+$/.test(clean)) return "/";
+  const categoryTerm = clean.match(/^categories\/([^/]+)(?:\/page\/[^/]+)?$/);
+  if (categoryTerm) return categoryOrHome(categoryTerm[1], categories);
+  if (clean === "insurance" || /^insurance\/page\/[^/]+$/.test(clean)) return personalFinancePath(categories);
+  if (clean === "personal-finance-books") return personalFinancePath(categories);
+  const sectionPage = clean.match(/^([^/]+)\/page\/[^/]+$/);
+  if (sectionPage) return categoryOrHome(sectionPage[1], categories);
+  return null;
+}
+
+// Host-only Hugo compatibility for bankingblog.net.
+// `slugs` is the set of published article slugs so a real post wins over a
+// listing redirect (personal-finance-books, once imported, stays a post).
+export function bankingLegacyTarget(pathname, categories = {}, slugs = []) {
+  if (pathname === BANKING_GOOGLE_PATH) {
+    return { type: "verification" };
+  }
+  if (pathname === "/index.xml" || pathname.endsWith("/index.xml")) {
+    return { type: "redirect", location: "/feed.xml" };
+  }
+  const image = bankingImagePath(pathname);
+  if (image) return { type: "redirect", location: image };
+
+  const slugSet = slugs instanceof Set ? slugs : new Set(slugs || []);
+  const stripped = stripHtml(pathname);
+  const target = bankingCleanRedirect(stripped, categories, slugSet);
+  if (target) return { type: "redirect", location: target };
+  if (stripped !== pathname && stripped !== "/404") {
+    return { type: "redirect", location: stripped };
+  }
+  return null;
 }

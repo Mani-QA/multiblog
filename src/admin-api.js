@@ -22,6 +22,12 @@ import { resolveSiteConfig, sanitizeSiteConfigInput } from "./site.config.js";
 import { homePageMeta } from "./tenant-seo.js";
 import { parseFrontmatter, estimateReadTime, renderMarkdownWithToc } from "./markdown.js";
 import { editorialPublishedAt, parseTags } from "./seo.js";
+import {
+  ensureArticleRatingColumn,
+  normalizeRating,
+  analyzeStopSlop,
+  rateArticleWithAI,
+} from "./stop-slop.js";
 
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,180}$/;
 const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
@@ -385,9 +391,10 @@ export function mountAdmin(app) {
     }
   });
 
-  // Articles CRUD + Live Preview
+  // Articles CRUD + Live Preview + Stop-Slop Ratings
   app.get("/api/admin/blogs/:id/articles", async (c) => {
     const db = c.env.DB;
+    await ensureArticleRatingColumn(db);
     const blogId = c.req.param("id");
     const blog = await db.prepare("SELECT id FROM blogs WHERE id = ?").bind(blogId).first();
     if (!blog) return jsonRes(c, { error: "Blog not found." }, 404);
@@ -405,6 +412,7 @@ export function mountAdmin(app) {
         slug: art.slug,
         title: art.title,
         status: art.status,
+        rating: art.rating !== null && art.rating !== undefined ? Number(art.rating) : null,
         published_at: art.published_at,
         category: fm.attributes.category || "General",
         description: fm.attributes.description || "",
@@ -421,6 +429,7 @@ export function mountAdmin(app) {
 
   app.get("/api/admin/articles/:id", async (c) => {
     const db = c.env.DB;
+    await ensureArticleRatingColumn(db);
     const article = await db
       .prepare("SELECT * FROM articles WHERE id = ?")
       .bind(c.req.param("id"))
@@ -428,15 +437,20 @@ export function mountAdmin(app) {
     if (!article) return jsonRes(c, { error: "Article not found." }, 404);
     const fm = parseFrontmatter(article.markdown_content);
     return jsonRes(c, {
-      article,
+      article: {
+        ...article,
+        rating: article.rating !== null && article.rating !== undefined ? Number(article.rating) : null,
+      },
       frontmatter: fm.attributes,
       body: fm.body,
       readTime: estimateReadTime(fm.body, fm.attributes.readingTime),
+      stopSlop: analyzeStopSlop(article.markdown_content),
     });
   });
 
   app.post("/api/admin/blogs/:id/articles", async (c) => {
     const db = c.env.DB;
+    await ensureArticleRatingColumn(db);
     const blogId = c.req.param("id");
     const blog = await db.prepare("SELECT id FROM blogs WHERE id = ?").bind(blogId).first();
     if (!blog) return jsonRes(c, { error: "Blog not found." }, 404);
@@ -453,6 +467,13 @@ export function mountAdmin(app) {
     const markdownContent =
       typeof body?.markdown_content === "string" ? body.markdown_content : "";
     const status = body?.status === "draft" ? "draft" : "published";
+
+    let rating = null;
+    try {
+      rating = body?.rating !== undefined ? normalizeRating(body.rating) : null;
+    } catch (err) {
+      return jsonRes(c, { error: err.message }, err.status || 400);
+    }
 
     if (!title) return jsonRes(c, { error: "Title is required." }, 400);
     if (!SLUG_RE.test(slug)) {
@@ -475,9 +496,9 @@ export function mountAdmin(app) {
     const publishedAt = editorialPublishedAt(markdownContent, Math.floor(Date.now() / 1000));
     await db
       .prepare(
-        "INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
       )
-      .bind(id, blogId, slug, title, markdownContent, publishedAt, status)
+      .bind(id, blogId, slug, title, markdownContent, publishedAt, status, rating)
       .run();
 
     const created = await db.prepare("SELECT * FROM articles WHERE id = ?").bind(id).first();
@@ -486,6 +507,7 @@ export function mountAdmin(app) {
 
   app.put("/api/admin/articles/:id", async (c) => {
     const db = c.env.DB;
+    await ensureArticleRatingColumn(db);
     const articleId = c.req.param("id");
     const existing = await db
       .prepare("SELECT * FROM articles WHERE id = ?")
@@ -509,6 +531,15 @@ export function mountAdmin(app) {
         : existing.markdown_content;
     const status =
       body?.status !== undefined ? String(body.status) : existing.status;
+
+    let rating = existing.rating !== null && existing.rating !== undefined ? Number(existing.rating) : null;
+    if (body?.rating !== undefined) {
+      try {
+        rating = normalizeRating(body.rating);
+      } catch (err) {
+        return jsonRes(c, { error: err.message }, err.status || 400);
+      }
+    }
 
     if (!title) return jsonRes(c, { error: "Title cannot be empty." }, 400);
     if (!SLUG_RE.test(slug)) {
@@ -534,9 +565,9 @@ export function mountAdmin(app) {
     const publishedAt = editorialPublishedAt(markdownContent, existing.published_at);
     await db
       .prepare(
-        "UPDATE articles SET title = ?, slug = ?, markdown_content = ?, published_at = ?, status = ? WHERE id = ?"
+        "UPDATE articles SET title = ?, slug = ?, markdown_content = ?, published_at = ?, status = ?, rating = ? WHERE id = ?"
       )
-      .bind(title, slug, markdownContent, publishedAt, status, articleId)
+      .bind(title, slug, markdownContent, publishedAt, status, rating, articleId)
       .run();
 
     const updated = await db
@@ -544,6 +575,85 @@ export function mountAdmin(app) {
       .bind(articleId)
       .first();
     return jsonRes(c, { article: updated });
+  });
+
+  app.post("/api/admin/articles/:id/rate", async (c) => {
+    const db = c.env.DB;
+    await ensureArticleRatingColumn(db);
+    const articleId = c.req.param("id");
+    const article = await db
+      .prepare("SELECT * FROM articles WHERE id = ?")
+      .bind(articleId)
+      .first();
+    if (!article) return jsonRes(c, { error: "Article not found." }, 404);
+
+    let body = {};
+    try {
+      body = await c.req.json();
+    } catch {
+      body = {};
+    }
+
+    let rating = null;
+    let analysis = null;
+    if (body?.mode === "ai") {
+      analysis = await rateArticleWithAI(c.env.AI, article.markdown_content, article.title);
+      rating = analysis.rating;
+    } else if (body?.mode === "auto" || (body?.rating === undefined && body?.mode !== "manual")) {
+      analysis = analyzeStopSlop(article.markdown_content);
+      rating = analysis.rating;
+    } else {
+      try {
+        rating = normalizeRating(body.rating);
+      } catch (err) {
+        return jsonRes(c, { error: err.message }, err.status || 400);
+      }
+      analysis = analyzeStopSlop(article.markdown_content);
+    }
+
+    await db.prepare("UPDATE articles SET rating = ? WHERE id = ?").bind(rating, articleId).run();
+    const updated = await db.prepare("SELECT * FROM articles WHERE id = ?").bind(articleId).first();
+    return jsonRes(c, {
+      article: {
+        ...updated,
+        rating: updated?.rating !== null && updated?.rating !== undefined ? Number(updated.rating) : null,
+      },
+      analysis,
+    });
+  });
+
+  app.post("/api/admin/blogs/:id/articles/rate-all", async (c) => {
+    const db = c.env.DB;
+    await ensureArticleRatingColumn(db);
+    const blogId = c.req.param("id");
+    const blog = await db.prepare("SELECT id FROM blogs WHERE id = ?").bind(blogId).first();
+    if (!blog) return jsonRes(c, { error: "Blog not found." }, 404);
+
+    const { results } = await db
+      .prepare("SELECT id, slug, title, markdown_content FROM articles WHERE blog_id = ?")
+      .bind(blogId)
+      .all();
+
+    const rows = results || [];
+    if (rows.length === 0) {
+      return jsonRes(c, { updated: 0, results: [] });
+    }
+
+    const scored = rows.map((art) => {
+      const analysis = analyzeStopSlop(art.markdown_content);
+      return {
+        id: art.id,
+        slug: art.slug,
+        title: art.title,
+        rating: analysis.rating,
+        total50: analysis.total50,
+      };
+    });
+
+    const stmt = db.prepare("UPDATE articles SET rating = ? WHERE id = ?");
+    await db.batch(scored.map((item) => stmt.bind(item.rating, item.id)));
+
+    return jsonRes(c, { updated: scored.length, results: scored });
   });
 
   app.delete("/api/admin/articles/:id", async (c) => {
@@ -567,11 +677,13 @@ export function mountAdmin(app) {
     const fm = parseFrontmatter(raw);
     const { html, headings } = renderMarkdownWithToc(fm.body);
     const readTime = estimateReadTime(fm.body, fm.attributes.readingTime);
+    const stopSlop = analyzeStopSlop(raw);
     return jsonRes(c, {
       frontmatter: fm.attributes,
       html,
       headings,
       readTime,
+      stopSlop,
     });
   });
 

@@ -22,6 +22,7 @@ CREATE TABLE articles (
     markdown_content TEXT NOT NULL,
     published_at INTEGER NOT NULL, -- Unix timestamp in seconds
     status TEXT CHECK(status IN ('draft', 'published')) NOT NULL,
+    rating INTEGER CHECK(rating IS NULL OR (rating >= 1 AND rating <= 10)),
     FOREIGN KEY(blog_id) REFERENCES blogs(id) ON DELETE CASCADE
 );
 

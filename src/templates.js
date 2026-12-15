@@ -7,7 +7,7 @@ import {
 } from "./themes.js";
 
 const FEED_PAGE_SIZE = 9;
-const ASSET_VERSION = "20261215a";
+const ASSET_VERSION = "20261215b";
 
 const ICON_SEARCH = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
 const ICON_SUN = `<svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
@@ -32,6 +32,16 @@ function pluralizeArticles(count) {
   return `${count} ${count === 1 ? "article" : "articles"}`;
 }
 
+export function renderRatingInline(rating) {
+  const n = Number(rating);
+  if (rating === null || rating === undefined || !Number.isFinite(n) || n < 1 || n > 10) {
+    return "";
+  }
+  const score = Math.round(n);
+  const tier = score >= 8 ? "is-high" : score >= 6 ? "is-mid" : "is-low";
+  return `<span class="article-rating-pill ${tier}" title="Stop-Slop editorial rating: ${score} out of 10" aria-label="Editorial rating ${score} out of 10">&#9733; ${score}/10</span>`;
+}
+
 /**
  * Reusable ArticleCard component.
  * Entire card is clickable via stretched title link; category pill remains
@@ -45,6 +55,7 @@ export function renderArticleCard(
   const catUrl = categoryHref(article.categoryKey);
   const dateLabel = formatShortDate(article.momentSeconds);
   const readTimeLabel = (article.readTime?.label || "1 min read").toUpperCase();
+  const ratingHtml = renderRatingInline(article.rating);
   const showThumb = Boolean(article.coverImage) && !hideThumb;
   const cardClasses = [
     "article-card",
@@ -68,6 +79,7 @@ export function renderArticleCard(
       <div class="article-card-meta">
         <a href="${escapeHtml(catUrl)}" class="badge-category">${escapeHtml(article.category)}</a>
         <span class="meta-mono">${escapeHtml(dateLabel)} &middot; ${escapeHtml(readTimeLabel)}</span>
+        ${ratingHtml ? `<span class="meta-mono" aria-hidden="true">&middot;</span>${ratingHtml}` : ""}
       </div>
       <h3 class="article-card-title">
         <a href="${escapeHtml(href)}" class="article-card-link">${escapeHtml(article.title)}</a>
@@ -312,6 +324,11 @@ export function renderHomePage({
           <span>${escapeHtml(formatShortDate(leadArticle.momentSeconds))}</span>
           <span>&middot;</span>
           <span>${escapeHtml((leadArticle.readTime?.label || "1 min read").toUpperCase())}</span>
+          ${
+            renderRatingInline(leadArticle.rating)
+              ? `<span>&middot;</span>${renderRatingInline(leadArticle.rating)}`
+              : ""
+          }
         </div>
       </div>
     </aside>`;
@@ -693,6 +710,13 @@ export function renderArticlePage({
             <span class="meta-mono">&middot; ${escapeHtml(
               (readTime?.label || "1 min read").toUpperCase()
             )}</span>
+            ${
+              renderRatingInline(article.rating)
+                ? `<span class="meta-mono" aria-hidden="true">&middot;</span>${renderRatingInline(
+                    article.rating
+                  )}`
+                : ""
+            }
             <span class="meta-mono">&middot; By ${escapeHtml(article.author)}</span>
           </div>
         </header>

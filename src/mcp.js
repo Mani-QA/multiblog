@@ -10,6 +10,12 @@ import {
   upsertBlogSettings,
 } from "./themes.js";
 import { sanitizeSiteConfigInput } from "./site.config.js";
+import {
+  ensureArticleRatingColumn,
+  normalizeRating,
+  analyzeStopSlop,
+  rateArticleWithAI,
+} from "./stop-slop.js";
 
 const MCP_PROTOCOL_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,180}$/;
@@ -255,14 +261,15 @@ async function handleMcp(c) {
                 title: { type: "string", description: "Title of the article" },
                 markdown_content: { type: "string", description: "Markdown content of the article (with optional frontmatter)" },
                 slug: { type: "string", description: "URL slug for the article" },
-                status: { type: "string", enum: ["draft", "published"], description: "Publication status" }
+                status: { type: "string", enum: ["draft", "published"], description: "Publication status" },
+                rating: { type: "integer", minimum: 1, maximum: 10, description: "Optional Stop-Slop editorial rating (1-10)" }
               },
               required: ["blog_id", "title", "markdown_content", "slug"]
             }
           },
           {
             name: "update_article",
-            description: "Modifies an existing article's content and metadata (title, slug, status).",
+            description: "Modifies an existing article's content and metadata (title, slug, status, rating).",
             inputSchema: {
               type: "object",
               properties: {
@@ -270,7 +277,21 @@ async function handleMcp(c) {
                 markdown_content: { type: "string", description: "New markdown content" },
                 title: { type: "string", description: "New title" },
                 slug: { type: "string", description: "New URL slug" },
-                status: { type: "string", enum: ["draft", "published"], description: "New publication status" }
+                status: { type: "string", enum: ["draft", "published"], description: "New publication status" },
+                rating: { type: "integer", minimum: 1, maximum: 10, description: "Optional Stop-Slop editorial rating (1-10)" }
+              },
+              required: ["article_id"]
+            }
+          },
+          {
+            name: "rate_article",
+            description: "Rates a blog post 1-10 manually or automatically using the Hardik Pandya Stop-Slop rubric (or Workers AI).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                article_id: { type: "string", description: "UUID of the article" },
+                rating: { type: ["integer", "null"], minimum: 1, maximum: 10, description: "Optional manual rating (1-10 or null)" },
+                mode: { type: "string", enum: ["auto", "ai"], description: "Evaluation mode when rating is omitted (defaults to 'auto')" }
               },
               required: ["article_id"]
             }
@@ -297,6 +318,7 @@ async function handleMcp(c) {
     const { name, arguments: args } = params;
     try {
       await ensureThemeSchema(db);
+      await ensureArticleRatingColumn(db);
       if (name === "list_blogs") {
         const [{ results }, { results: settingsRows }] = await Promise.all([
           db.prepare("SELECT id, name, domain, tagline, categories, author, author_description, hero_image FROM blogs").all(),
@@ -409,7 +431,7 @@ async function handleMcp(c) {
       if (name === "list_articles") {
         const { blog_id } = args;
         const { results } = await db.prepare(
-          "SELECT id, title, slug, status, published_at FROM articles WHERE blog_id = ? ORDER BY published_at DESC"
+          "SELECT id, title, slug, status, published_at, rating FROM articles WHERE blog_id = ? ORDER BY published_at DESC"
         ).bind(blog_id).all();
         return c.json({
           jsonrpc: "2.0",
@@ -449,13 +471,17 @@ async function handleMcp(c) {
         });
       }
       if (name === "create_article") {
-        const { blog_id, title, markdown_content, slug, status = "published" } = args;
+        const { blog_id, title, markdown_content, slug, status = "published", rating } = args;
         if (status !== "draft" && status !== "published") {
           return c.json({
             jsonrpc: "2.0",
             error: { code: -32602, message: "status must be draft or published" },
             id
           }, 400);
+        }
+        let normalizedRating = null;
+        if (rating !== undefined) {
+          normalizedRating = normalizeRating(rating);
         }
         if (!validSlug(slug)) {
           return c.json({
@@ -474,16 +500,16 @@ async function handleMcp(c) {
         const articleId = crypto.randomUUID();
         const publishedAt = editorialPublishedAt(markdown_content, Math.floor(Date.now() / 1e3));
         await db.prepare(
-          "INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)"
-        ).bind(articleId, blog_id, slug, title, markdown_content, publishedAt, status).run();
+          "INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(articleId, blog_id, slug, title, markdown_content, publishedAt, status, normalizedRating).run();
         return c.json({
           jsonrpc: "2.0",
-          result: { content: [{ type: "text", text: JSON.stringify({ success: true, article_id: articleId }) }] },
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, article_id: articleId, rating: normalizedRating }) }] },
           id
         });
       }
       if (name === "update_article") {
-        const { article_id, markdown_content, title, slug, status } = args;
+        const { article_id, markdown_content, title, slug, status, rating } = args;
         const updates = [];
         const bindings = [];
         if (markdown_content !== void 0) {
@@ -524,6 +550,10 @@ async function handleMcp(c) {
           updates.push("status = ?");
           bindings.push(status);
         }
+        if (rating !== void 0) {
+          updates.push("rating = ?");
+          bindings.push(normalizeRating(rating));
+        }
         if (updates.length === 0) {
           return c.json({
             jsonrpc: "2.0",
@@ -546,6 +576,47 @@ async function handleMcp(c) {
           jsonrpc: "2.0",
           result: { content: [{ type: "text", text: JSON.stringify({ success: true }) }] },
           id
+        });
+      }
+      if (name === "rate_article") {
+        const { article_id, rating, mode = "auto" } = args || {};
+        const article = await db.prepare("SELECT * FROM articles WHERE id = ?").bind(article_id).first();
+        if (!article) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: "Article not found" },
+            id
+          }, 404);
+        }
+        let nextRating = null;
+        let analysis = null;
+        if (rating !== undefined) {
+          nextRating = normalizeRating(rating);
+          analysis = analyzeStopSlop(article.markdown_content);
+        } else if (mode === "ai") {
+          analysis = await rateArticleWithAI(c.env.AI, article.markdown_content, article.title);
+          nextRating = analysis.rating;
+        } else {
+          analysis = analyzeStopSlop(article.markdown_content);
+          nextRating = analysis.rating;
+        }
+        await db.prepare("UPDATE articles SET rating = ? WHERE id = ?").bind(nextRating, article_id).run();
+        return c.json({
+          jsonrpc: "2.0",
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  success: true,
+                  article_id,
+                  rating: nextRating,
+                  analysis,
+                }),
+              },
+            ],
+          },
+          id,
         });
       }
       if (name === "upload_image") {

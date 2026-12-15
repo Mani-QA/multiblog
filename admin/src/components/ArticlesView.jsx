@@ -30,9 +30,11 @@ export function ArticlesView({ blog, notify }) {
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState("all");
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState(null); // null | { isNew, id, title, slug, status, markdown_content }
-  const [preview, setPreview] = useState({ html: "", headings: [], readTime: { label: "1 min read" }, frontmatter: {} });
+  const [editing, setEditing] = useState(null); // null | { isNew, id, title, slug, status, rating, markdown_content }
+  const [preview, setPreview] = useState({ html: "", headings: [], readTime: { label: "1 min read" }, frontmatter: {}, stopSlop: null });
   const [saving, setSaving] = useState(false);
+  const [ratingBusyId, setRatingBusyId] = useState("");
+  const [bulkRating, setBulkRating] = useState(false);
   const [showImagePicker, setShowImagePicker] = useState(false);
   const [blogImages, setBlogImages] = useState([]);
   const [mobilePreviewTab, setMobilePreviewTab] = useState("write");
@@ -81,8 +83,12 @@ export function ArticlesView({ blog, notify }) {
         title: data.article.title,
         slug: data.article.slug,
         status: data.article.status,
+        rating: data.article.rating ?? null,
         markdown_content: data.article.markdown_content,
       });
+      if (data.stopSlop) {
+        setPreview((prev) => ({ ...prev, stopSlop: data.stopSlop }));
+      }
       setMobilePreviewTab("write");
     } catch (err) {
       notify(err.message, "error");
@@ -97,6 +103,7 @@ export function ArticlesView({ blog, notify }) {
       title: "",
       slug: "",
       status: "draft",
+      rating: null,
       markdown_content: buildStarterMarkdown("", firstCat),
     });
     setMobilePreviewTab("write");
@@ -134,10 +141,11 @@ export function ArticlesView({ blog, notify }) {
             title: editing.title,
             slug: editing.slug,
             status: nextStatus,
+            rating: editing.rating,
             markdown_content: editing.markdown_content,
           }),
         });
-        setEditing({ ...editing, isNew: false, id: res.article.id, status: res.article.status });
+        setEditing({ ...editing, isNew: false, id: res.article.id, status: res.article.status, rating: res.article.rating ?? editing.rating });
         notify(`Article created (${res.article.status})`);
       } else {
         const res = await apiRequest(`/api/admin/articles/${editing.id}`, {
@@ -146,10 +154,11 @@ export function ArticlesView({ blog, notify }) {
             title: editing.title,
             slug: editing.slug,
             status: nextStatus,
+            rating: editing.rating,
             markdown_content: editing.markdown_content,
           }),
         });
-        setEditing({ ...editing, status: res.article.status });
+        setEditing({ ...editing, status: res.article.status, rating: res.article.rating ?? editing.rating });
         notify(`Saved (${res.article.status})`);
       }
       await loadArticles();
@@ -157,6 +166,65 @@ export function ArticlesView({ blog, notify }) {
       notify(err.message, "error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRowRate(articleId, payload) {
+    setRatingBusyId(articleId);
+    try {
+      const res = await apiRequest(`/api/admin/articles/${articleId}/rate`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      const nextRating = res.article?.rating ?? null;
+      setArticles((prev) =>
+        prev.map((a) => (a.id === articleId ? { ...a, rating: nextRating } : a))
+      );
+      if (editing?.id === articleId) {
+        setEditing((prev) => (prev ? { ...prev, rating: nextRating } : prev));
+        if (res.analysis) {
+          setPreview((prev) => ({ ...prev, stopSlop: res.analysis }));
+        }
+      }
+      notify(
+        nextRating
+          ? `Rated ${nextRating}/10 (${res.analysis?.source || "manual"})`
+          : "Cleared article rating"
+      );
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setRatingBusyId("");
+    }
+  }
+
+  async function handleAutoRateInEditor() {
+    if (!editing) return;
+    if (editing.isNew || !editing.id) {
+      const score = preview?.stopSlop?.rating;
+      if (score) {
+        setEditing((prev) => ({ ...prev, rating: score }));
+        notify(`Applied Stop-Slop draft rating (${score}/10)`);
+      }
+      return;
+    }
+    await handleRowRate(editing.id, { mode: "ai" });
+  }
+
+  async function handleRateAll() {
+    if (!blog?.id) return;
+    setBulkRating(true);
+    try {
+      const res = await apiRequest(`/api/admin/blogs/${blog.id}/articles/rate-all`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      await loadArticles();
+      notify(`Rated ${res.updated || 0} articles using Stop-Slop rubric`);
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setBulkRating(false);
     }
   }
 
@@ -182,8 +250,23 @@ export function ArticlesView({ blog, notify }) {
             </button>
             <span className={`status-pill status-${editing.status}`}>{editing.status}</span>
             <span className="mono muted">{preview?.readTime?.label || "1 min read"}</span>
+            {editing.rating ? (
+              <span className="rating-chip mono" title="Saved Stop-Slop editorial rating">
+                &#9733; {editing.rating}/10
+              </span>
+            ) : (
+              <span className="mono muted small">Unrated</span>
+            )}
           </div>
           <div className="editor-topbar-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={ratingBusyId === editing.id}
+              onClick={handleAutoRateInEditor}
+            >
+              {ratingBusyId === editing.id ? "Scoring..." : "Auto-Rate (Stop-Slop)"}
+            </button>
             <button type="button" className="btn btn-secondary" onClick={openImagePicker}>
               Insert R2 Image
             </button>
@@ -236,7 +319,53 @@ export function ArticlesView({ blog, notify }) {
               placeholder="my-article-slug"
             />
           </div>
+          <div className="field">
+            <label htmlFor="art-rating" className="field-label">Rating (1-10)</label>
+            <select
+              id="art-rating"
+              className="input mono"
+              value={editing.rating ?? ""}
+              onChange={(e) =>
+                setEditing((prev) => ({
+                  ...prev,
+                  rating: e.target.value ? Number(e.target.value) : null,
+                }))
+              }
+            >
+              <option value="">Unrated</option>
+              {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
+                <option key={n} value={n}>
+                  {n}/10
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+
+        {preview?.stopSlop && (
+          <div className="stop-slop-bar" aria-label="Stop-Slop editorial scorecard">
+            <div className="stop-slop-summary">
+              <span className="badge-soft mono">
+                Stop-Slop Score: {preview.stopSlop.rating}/10 ({preview.stopSlop.total50}/50)
+              </span>
+              {preview.stopSlop.needsRevision && (
+                <span className="status-pill status-draft">Below 35/50 threshold</span>
+              )}
+              {preview.stopSlop.flags?.length > 0 ? (
+                <span className="small muted">{preview.stopSlop.flags.slice(0, 3).join(" · ")}</span>
+              ) : (
+                <span className="small muted">Clean editorial prose</span>
+              )}
+            </div>
+            <div className="stop-slop-dims mono small">
+              <span>Directness {preview.stopSlop.dimensions?.directness}</span>
+              <span>Rhythm {preview.stopSlop.dimensions?.rhythm}</span>
+              <span>Trust {preview.stopSlop.dimensions?.trust}</span>
+              <span>Authenticity {preview.stopSlop.dimensions?.authenticity}</span>
+              <span>Density {preview.stopSlop.dimensions?.density}</span>
+            </div>
+          </div>
+        )}
 
         <div className="mobile-editor-tabs">
           <button
@@ -345,9 +474,19 @@ export function ArticlesView({ blog, notify }) {
             {articles.length} total posts on <span className="mono">{blog?.domain}</span>
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={startNewArticle}>
-          + New Article
-        </button>
+        <div className="view-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={bulkRating || articles.length === 0}
+            onClick={handleRateAll}
+          >
+            {bulkRating ? "Rating..." : "Rate All (Stop-Slop)"}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={startNewArticle}>
+            + New Article
+          </button>
+        </div>
       </div>
 
       <div className="toolbar">
@@ -392,6 +531,7 @@ export function ArticlesView({ blog, notify }) {
                 <th>Category</th>
                 <th>Status</th>
                 <th>Read Time</th>
+                <th>Rating</th>
                 <th className="align-right">Actions</th>
               </tr>
             </thead>
@@ -415,6 +555,38 @@ export function ArticlesView({ blog, notify }) {
                     <span className={`status-pill status-${art.status}`}>{art.status}</span>
                   </td>
                   <td className="mono small">{art.readTime?.label || "1 min"}</td>
+                  <td>
+                    <div className="rating-cell">
+                      <select
+                        aria-label={`Rating for ${art.title}`}
+                        className="rating-select mono"
+                        disabled={ratingBusyId === art.id}
+                        value={art.rating ?? ""}
+                        onChange={(e) =>
+                          handleRowRate(art.id, {
+                            mode: "manual",
+                            rating: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                      >
+                        <option value="">—</option>
+                        {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
+                          <option key={n} value={n}>
+                            {n}/10
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        title="Score with Stop-Slop rubric"
+                        disabled={ratingBusyId === art.id}
+                        onClick={() => handleRowRate(art.id, { mode: "auto" })}
+                      >
+                        {ratingBusyId === art.id ? "..." : "Auto"}
+                      </button>
+                    </div>
+                  </td>
                   <td className="align-right">
                     <div className="row-actions">
                       <button

@@ -186,6 +186,40 @@ a {
   opacity: 0.85;
 }
 
+.article-rating-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 0.16rem 0.48rem;
+  border-radius: var(--radius-badge);
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.article-rating-pill.is-high {
+  background-color: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--border-subtle));
+  color: var(--brand);
+}
+
+.article-rating-pill.is-mid {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.article-rating-pill.is-low {
+  background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border-subtle));
+  color: var(--accent);
+}
+
 /* Reading Progress Bar */
 #reading-progress {
   position: fixed;

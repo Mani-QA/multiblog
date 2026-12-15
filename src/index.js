@@ -327,6 +327,7 @@ app.get("*", async (c) => {
       seriesOrder: Number.isFinite(parsedOrder) ? parsedOrder : null,
       featured: String(fm.attributes.featured || "").toLowerCase() === "true",
       readTime: estimateReadTime(fm.body, fm.attributes.readingTime),
+      rating: art.rating !== null && art.rating !== undefined ? Number(art.rating) : null,
     };
     baseArticle.momentSeconds = articleMoment(baseArticle);
     return baseArticle;

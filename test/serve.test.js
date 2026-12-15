@@ -732,4 +732,88 @@ Edge compute works.
   assert.match(cloudHomeNordic.body, /data-theme-id="nordic-slate"/);
   assert.match(cloudHomeNordic.body, /data-header-style="double-rule"/);
   assert.match(cloudHomeNordic.body, /--brand:#7C3AED/);
+
+  // 9. Stop-Slop rating rubric, public display next to read time, Admin rating & MCP rate_article
+  const { analyzeStopSlop } = await import('../src/stop-slop.js');
+  const cleanProse = `---
+title: "Clear Field Notes"
+description: "Direct notes on query indexing."
+category: "Databases"
+pubDate: "2026-06-15"
+---
+
+Engineers tune indexes by reading query plans instead of guessing. Start with the slowest filter column. Measure table scans before changing storage settings.
+
+Two small benchmarks show real cache pressure faster than an hour of guesswork. Drop unused indexes when write latency climbs past twenty milliseconds.
+
+Keep rows narrow and keep column order aligned with your most frequent range predicates. Readers gain speed when schemas stay simple and legible.`;
+
+  const slopProse = `---
+title: "The Real Guide"
+description: "In today's fast-paced world, let's unpack why this matters."
+category: "Opinion"
+pubDate: "2026-06-15"
+---
+
+Here's the thing: in today's world, teams really need to deeply navigate a complex landscape—because it's not about speed, it's about clarity. Full stop. Let that sink in.
+
+At its core, the truth is that nobody designed this—decisions simply emerge when you lean into synergy and unpack what quality actually looks like. Every team always faces structural reasons, and the implications are genuinely significant. Honestly, you literally just have to double down.`;
+
+  const cleanScore = analyzeStopSlop(cleanProse);
+  const slopScore = analyzeStopSlop(slopProse);
+  assert.ok(cleanScore.rating >= 8, `Expected clean prose >= 8, got ${cleanScore.rating}`);
+  assert.ok(slopScore.rating <= 5, `Expected slop prose <= 5, got ${slopScore.rating}`);
+  assert.ok(slopScore.needsRevision, 'Slop prose should flag needsRevision (< 35/50)');
+
+  const createRatedArt = await adminReq(`/api/admin/blogs/${createdBlog.id}/articles`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Stop Slop Verified Post',
+      slug: 'stop-slop-verified',
+      status: 'published',
+      markdown_content: cleanProse
+    })
+  });
+  assert.equal(createRatedArt.status, 201, createRatedArt.body);
+  const ratedArtId = JSON.parse(createRatedArt.body).article.id;
+
+  const invalidRatingRes = await adminReq(`/api/admin/articles/${ratedArtId}/rate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'manual', rating: 11 })
+  });
+  assert.equal(invalidRatingRes.status, 400);
+
+  const manualRateRes = await adminReq(`/api/admin/articles/${ratedArtId}/rate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'manual', rating: 9 })
+  });
+  assert.equal(manualRateRes.status, 200, manualRateRes.body);
+  assert.equal(JSON.parse(manualRateRes.body).article.rating, 9);
+
+  const publicRatedHome = await get('cloudnotes.dev/');
+  assert.equal(publicRatedHome.status, 200);
+  assert.match(publicRatedHome.body, /&#9733; 9\/10/);
+
+  const publicRatedPost = await get('cloudnotes.dev/posts/stop-slop-verified');
+  assert.equal(publicRatedPost.status, 200);
+  assert.match(publicRatedPost.body, /MIN READ<\/span>\s*<span class="meta-mono" aria-hidden="true">&middot;<\/span>\s*<span class="article-rating-pill is-high"/);
+  assert.match(publicRatedPost.body, /&#9733; 9\/10<\/span>/);
+
+  const rateAllRes = await adminReq(`/api/admin/blogs/${createdBlog.id}/articles/rate-all`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  });
+  assert.equal(rateAllRes.status, 200, rateAllRes.body);
+  assert.ok(JSON.parse(rateAllRes.body).updated >= 2);
+
+  const mcpRateRes = await mcpCall(105, 'rate_article', {
+    article_id: ratedArtId,
+    mode: 'auto'
+  });
+  assert.equal(mcpRateRes.status, 200, mcpRateRes.body);
+  assert.match(mcpRateRes.body, /\\"success\\":true/);
 });

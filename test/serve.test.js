@@ -532,3 +532,204 @@ Clean typographic card.
   assert.match(realArticle.body, /src="\/images\/real-cover\.png"/);
   assert.match(realArticle.body, /class="article-cover"/);
 });
+
+test('/admin authentication, CSRF, SiteConfig D1 overrides, R2 media, articles, and multi-theme MCP tools', async () => {
+  // 1. /admin shell and assets serve with noindex headers
+  const adminPage = await get('canadavisa.pro/admin');
+  assert.equal(adminPage.status, 200);
+  assert.match(adminPage.headers.get('x-robots-tag'), /noindex/);
+  assert.match(adminPage.body, /Multiblog Studio/);
+
+  const adminJsRes = await get('canadavisa.pro/admin/assets/admin.js');
+  assert.equal(adminJsRes.status, 200);
+  assert.match(adminJsRes.headers.get('content-type'), /javascript/);
+
+  // 2. Unauthenticated API access is rejected
+  const unauth = await get('canadavisa.pro/api/admin/blogs');
+  assert.equal(unauth.status, 401);
+
+  // 3. Login sets HttpOnly cookie and enforces CSRF on mutations
+  const loginRes = await get('canadavisa.pro/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'testtoken' })
+  });
+  assert.equal(loginRes.status, 200);
+  const setCookie = loginRes.headers.get('set-cookie') || '';
+  assert.match(setCookie, /multiblog_admin_session=/);
+  assert.match(setCookie, /HttpOnly/);
+  const cookiePair = setCookie.split(';')[0];
+  const loginJson = JSON.parse(loginRes.body);
+  assert.ok(loginJson.csrfToken);
+
+  const csrfRejected = await get('canadavisa.pro/api/admin/blogs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: cookiePair
+    },
+    body: JSON.stringify({ name: 'Should Fail', domain: 'shouldfail.dev' })
+  });
+  assert.equal(csrfRejected.status, 403);
+
+  const adminReq = (path, init = {}) => {
+    const headers = new Headers(init.headers || {});
+    headers.set('Cookie', cookiePair);
+    if (init.method && init.method !== 'GET') {
+      headers.set('X-CSRF-Token', loginJson.csrfToken);
+    }
+    return get(`canadavisa.pro${path}`, { ...init, headers });
+  };
+
+  // 4. Create a new blog via Admin API and verify default theme is modern-editorial
+  const createBlogRes = await adminReq('/api/admin/blogs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Cloud Notes',
+      domain: 'cloudnotes.dev',
+      tagline: 'Edge computing field notes',
+      categories: 'Workers, Storage'
+    })
+  });
+  assert.equal(createBlogRes.status, 201, createBlogRes.body);
+  const createdBlog = JSON.parse(createBlogRes.body).blog;
+  assert.equal(createdBlog.theme_id, 'modern-editorial');
+
+  // 5. Update D1 SiteConfig and verify live HTML reflects D1 overrides
+  const cfgRes = await adminReq(`/api/admin/blogs/${createdBlog.id}/config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      site_config: {
+        sidebar: { title: 'D1 Curated Picks', maxItems: 5 },
+        footer: { disclaimer: 'D1-configured editorial notice.' }
+      }
+    })
+  });
+  assert.equal(cfgRes.status, 200, cfgRes.body);
+
+  // 6. Create article, live preview, update, and upload/delete R2 image
+  const artRes = await adminReq(`/api/admin/blogs/${createdBlog.id}/articles`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Hello Workers',
+      slug: 'hello-workers',
+      status: 'published',
+      markdown_content: `---
+title: "Hello Workers"
+description: "Testing D1 SiteConfig and themes."
+pubDate: "2026-12-15"
+category: "Workers"
+---
+## Overview
+
+Edge compute works.
+`
+    })
+  });
+  assert.equal(artRes.status, 201, artRes.body);
+
+  const previewRes = await adminReq('/api/admin/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ markdown_content: '## Live Heading\n\nPreview body.' })
+  });
+  assert.equal(previewRes.status, 200);
+  const previewJson = JSON.parse(previewRes.body);
+  assert.equal(previewJson.headings[0].id, 'live-heading');
+
+  const uploadRes = await adminReq(`/api/admin/blogs/${createdBlog.id}/images`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      filename: 'diagram.png',
+      base64_data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    })
+  });
+  assert.equal(uploadRes.status, 201, uploadRes.body);
+
+  const listImgs = await adminReq(`/api/admin/blogs/${createdBlog.id}/images`);
+  assert.equal(listImgs.status, 200);
+  assert.match(listImgs.body, /diagram\.png/);
+
+  const delImg = await adminReq(`/api/admin/blogs/${createdBlog.id}/images/diagram.png`, {
+    method: 'DELETE'
+  });
+  assert.equal(delImg.status, 200);
+
+  // Verify default theme + D1 SiteConfig on live cloudnotes.dev
+  const cloudHomeDefault = await get('cloudnotes.dev/');
+  assert.equal(cloudHomeDefault.status, 200);
+  assert.match(cloudHomeDefault.body, /data-theme-id="modern-editorial"/);
+  assert.match(cloudHomeDefault.body, /D1 Curated Picks/);
+  assert.match(cloudHomeDefault.body, /D1-configured editorial notice\./);
+
+  // 7. Assign built-in swiss-minimal theme via Admin API and verify re-theming
+  const assignSwiss = await adminReq(`/api/admin/blogs/${createdBlog.id}/theme`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ theme_id: 'swiss-minimal' })
+  });
+  assert.equal(assignSwiss.status, 200, assignSwiss.body);
+
+  const cloudHomeSwiss = await get('cloudnotes.dev/');
+  assert.equal(cloudHomeSwiss.status, 200);
+  assert.match(cloudHomeSwiss.body, /data-theme-id="swiss-minimal"/);
+  assert.match(cloudHomeSwiss.body, /data-header-style="solid"/);
+  assert.match(cloudHomeSwiss.body, /--brand:#DC2626/);
+
+  // 8. MCP Theme tools: list_themes, create_theme, update_theme, assign_theme_to_blog
+  const mcpCall = (rpcId, toolName, args = {}) =>
+    get('canadavisa.pro/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer testtoken'
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: rpcId,
+        method: 'tools/call',
+        params: { name: toolName, arguments: args }
+      })
+    });
+
+  const themesListRes = await mcpCall(101, 'list_themes', {});
+  assert.equal(themesListRes.status, 200);
+  assert.match(themesListRes.body, /modern-editorial/);
+  assert.match(themesListRes.body, /swiss-minimal/);
+
+  const createThemeRes = await mcpCall(102, 'create_theme', {
+    id: 'nordic-slate',
+    name: 'Nordic Slate',
+    description: 'Custom test theme',
+    tokens: {
+      light: { brand: '#0D9488', brandSoft: '#CCFBF1', accent: '#6366F1' },
+      dark: { brand: '#2DD4BF', brandSoft: '#134E4A', accent: '#818CF8' }
+    },
+    layout: { headerStyle: 'double-rule', heroStyle: 'grid-pattern' }
+  });
+  assert.equal(createThemeRes.status, 200, createThemeRes.body);
+  assert.match(createThemeRes.body, /nordic-slate/);
+
+  const updateThemeRes = await mcpCall(103, 'update_theme', {
+    theme_id: 'nordic-slate',
+    tokens: { light: { brand: '#7C3AED' } }
+  });
+  assert.equal(updateThemeRes.status, 200, updateThemeRes.body);
+  assert.match(updateThemeRes.body, /#7C3AED/);
+
+  const assignMcpRes = await mcpCall(104, 'assign_theme_to_blog', {
+    blog_id: createdBlog.id,
+    theme_id: 'nordic-slate'
+  });
+  assert.equal(assignMcpRes.status, 200, assignMcpRes.body);
+
+  const cloudHomeNordic = await get('cloudnotes.dev/');
+  assert.equal(cloudHomeNordic.status, 200);
+  assert.match(cloudHomeNordic.body, /data-theme-id="nordic-slate"/);
+  assert.match(cloudHomeNordic.body, /data-header-style="double-rule"/);
+  assert.match(cloudHomeNordic.body, /--brand:#7C3AED/);
+});

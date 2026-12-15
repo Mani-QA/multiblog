@@ -1,22 +1,21 @@
-# Multi-Tenant Blog Platform & MCP Server
+# Multi-Tenant Blog Platform, Admin Studio & MCP Server
 
-An enterprise-grade, high-performance multi-tenant blog platform designed to run entirely on a single Cloudflare Worker. The application includes a configurable **Modern Editorial** server-side rendered (SSR) blog engine driven by `src/site.config.js`, a Cloudflare R2 media asset proxy, and a Model Context Protocol (MCP) server that allows AI assistants (such as Claude, Cursor, and Grok) to programmatically write, edit, and manage content.
+An enterprise-grade, high-performance multi-tenant blog platform running on a single Cloudflare Worker. The application includes a multi-theme **Modern Editorial** server-side rendered (SSR) blog engine, a React + Vite **`/admin` Studio** bundled directly into the Worker, Cloudflare D1 `SiteConfig` and theme persistence, a Cloudflare R2 media asset proxy, and a Model Context Protocol (MCP) server for AI-assisted publishing and theme management.
 
 ---
 
 ## Functional Features
 
-* **Configurable Multi-Site Editorial System (`src/site.config.js`)**: Centralizes per-domain identity (`name`, `tagline`, `description`), Light/Dark WCAG 2.2 AA brand palette tokens (`brand`, `brandSoft`, `accent`), desktop navigation limits, curated sidebar titles (strictly capped at 5 items), featured series metadata, and optional YMYL disclaimers.
-* **Multi-Tenant Host Resolution**: Automatically resolves the active tenant by inspecting the incoming request's hostname, while preserving legacy post paths (`/<slug>`) and category aliases for migrated domains (`canadavisa.pro`, `moneyblog.site`, `k6.wiki`) alongside `/posts/<slug>` for standard tenants (`qablog.net`, `thuriha.com`).
-* **Light & Dark Theme Support (FOUC-Free)**: Uses CSS custom properties (`--bg-page`, `--bg-surface`, `--bg-subtle`, `--border-subtle`, `--text-primary`, `--text-body`, `--text-muted`, `--brand`, `--brand-soft`, `--accent`) and an inline `<head>` script backed by `localStorage` to prevent flash of unstyled content.
-* **3-Tier Editorial Typography**: Combines `Newsreader` (serif headlines and wordmark), `Inter` (UI and long-form prose), and `JetBrains Mono` (dates, read times, tabular figures, and code blocks).
-* **Sticky Header, `Cmd+K` Search Modal & Mobile Navigation**: Includes a `64px` sticky header, keyboard-navigable client-side search modal (`Cmd+K` / `Ctrl+K`), slide-down mobile drawer, and horizontally scrollable mobile category pill bar.
-* **Adaptive Homepage, Category/Tag Archives & Long-Form Article Layout**:
-  * Homepage with adaptive 60/40 hero (featuring series or lead guide), Browse by Topic strip, client-side category tabs, Load More pagination, and a 5-item curated sidebar.
-  * Category and `/tags/:tag` archive pages with breadcrumbs, article counts, and quick-switch strips.
-  * Individual article pages featuring a scroll-bound reading progress bar, desktop sticky Table of Contents (`IntersectionObserver`) and collapsed mobile `<details>` TOC, series navigation box, horizontally scrollable tables, code blocks with copy buttons, author bio, previous/next links, and related articles.
-* **SEO & Syndication**: Generates per-page `<title>`, `<meta name="description">`, canonical URLs, OpenGraph/Twitter cards, Schema.org JSON-LD (`WebSite`, `CollectionPage`, `Article` / `BlogPosting`), `/sitemap.xml`, `/robots.txt`, `/feed.xml`, and `/rss.xml`.
-* **Integrated MCP Server & OAuth 2.1**: Exposes `/mcp` authenticated via OAuth (dynamic client registration + PKCE) or `MCP_AUTH_TOKEN` bearer secret for listing/creating blogs, managing articles, and uploading images to R2.
+* **Admin Dashboard (`/admin`)**: React + Vite SPA served directly by the Worker with cookie-based HMAC sessions (backed by `ADMIN_PASSWORD` or `MCP_AUTH_TOKEN`), CSRF protection, and optional Cloudflare Access JWT verification:
+  * **Multi-Blog Management**: Create and edit blog tenants (domain, name, tagline, categories, author bio).
+  * **Markdown Editor with Live Preview**: Filterable article list (`published` / `draft`), split-screen Markdown editor with real-time server-rendered HTML preview, TOC heading counter, and inline R2 image picker.
+  * **R2 Media Library**: Drag-and-drop image upload (up to 5 MB), authenticated tenant-scoped gallery preview, URL/Markdown copy, and object deletion.
+  * **D1 `SiteConfig` Editor**: Configure per-blog identity, tagline, default Light/Dark mode, header category limit, sidebar title/max items (capped at 5), featured series, optional YMYL disclaimers, social links, and per-blog color overrides stored in D1 `blog_settings`.
+  * **Theme Selector & Theme Studio**: Assign unique themes per blog (with `modern-editorial` as the default), or create, customize, and preview custom themes (Google Fonts pairings, layout radii, header/hero/shadow styles, Light & Dark palettes, and custom CSS).
+* **Multi-Theme System (`src/themes.js`)**: Ships with 5 built-in themes (`modern-editorial` default, `swiss-minimal`, `tech-blueprint`, `magazine-serif`, `warm-newsletter`) plus unlimited custom themes stored in D1.
+* **Multi-Tenant Host Resolution**: Automatically resolves the active tenant by inspecting the incoming hostname while preserving legacy post paths (`/<slug>`) and redirects for `canadavisa.pro`, `moneyblog.site`, `k6.wiki`, and `bankingblog.net`, alongside `/posts/<slug>` for other tenants.
+* **SEO, Search & Syndication**: `Cmd+K` client-side search modal, sticky TOC, reading progress bar, OpenGraph/Twitter cards, Schema.org JSON-LD, `/sitemap.xml`, `/robots.txt`, `/feed.xml`, and `/rss.xml`.
+* **Integrated MCP Server & OAuth 2.1**: Exposes `/mcp` authenticated via OAuth (dynamic client registration + PKCE) or `MCP_AUTH_TOKEN` bearer secret for managing blogs, articles, R2 images, D1 `SiteConfig`, and themes.
 
 ---
 
@@ -27,28 +26,30 @@ An enterprise-grade, high-performance multi-tenant blog platform designed to run
    ```bash
    npm install
    ```
-2. Run the automated test suite (Miniflare + Wrangler dry-run bundle):
+2. Build the `/admin` React bundle:
+   ```bash
+   npm run build:admin
+   ```
+3. Run the automated test suite (Miniflare + Wrangler dry-run bundle):
    ```bash
    npm test
    ```
-3. Seed local D1 (never run `schema.sql` against `--remote`) and preview a tenant locally:
+4. Seed local D1 (never run `schema.sql` against `--remote`) and preview a tenant locally:
    ```bash
    npx wrangler dev --port 8787 --host moneyblog.site
    ```
-   Use `--host canadavisa.pro`, `--host k6.wiki`, `--host qablog.net`, or `--host thuriha.com` to preview each tenant configuration.
+   Open `/admin` on the running server and sign in with your `ADMIN_PASSWORD` or `MCP_AUTH_TOKEN` (set in `.dev.vars` locally or via `wrangler secret put` in production).
 
-### 2. Customizing a Site in `src/site.config.js`
-Add or edit an entry under `SITE_CONFIGS` keyed by the tenant's apex domain:
-* Set `themeTokens.light` and `themeTokens.dark` (`brand`, `brandSoft`, `accent`) with WCAG AA-compliant hex colors.
-* Configure `navigation.maxHeaderCategories` (e.g., `5`–`7`), `sidebar.title`, and `sidebar.maxItems` (strictly capped at `5`).
-* Optionally set `featuredSeries` (or add `series` and `seriesOrder` to article YAML frontmatter) and `footer.disclaimer` for financial, medical, or legal sites.
+### 2. Securing `/admin` in Production
+* Set `ADMIN_PASSWORD` (recommended) or `MCP_AUTH_TOKEN` as a Worker secret (`npx wrangler secret put ADMIN_PASSWORD`). Optionally set `ADMIN_SESSION_SECRET` for dedicated session HMAC signing.
+* To enforce Cloudflare Access SSO in front of `/admin`, configure `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` Worker environment variables; `/admin` APIs verify `Cf-Access-Jwt-Assertion` RS256 signatures against Access JWKS automatically.
 
 ### 3. Connecting AI Clients via MCP
 Connect Claude Desktop (via `mcp-bridge.js`) or OAuth-capable clients to `https://<worker-or-custom-domain>/mcp`:
-* `list_blogs` / `create_blog`: Inspect or register tenant domains.
-* `list_articles` / `get_article`: Read existing Markdown articles.
-* `create_article` / `update_article`: Publish or update Markdown posts (supporting `title`, `description`, `category`, `tags`, `pubDate`, `author`, `coverImage`, `coverAlt`, `series`, `seriesOrder`, and `featured` frontmatter).
+* `list_blogs` / `create_blog`: Inspect or register tenant domains (with optional `theme_id`).
+* `list_articles` / `get_article` / `create_article` / `update_article`: Read, draft, publish, and update Markdown posts.
 * `upload_image`: Store media files directly in Cloudflare R2.
+* `list_themes` / `create_theme` / `update_theme` / `assign_theme_to_blog` / `update_blog_config`: Manage custom themes, assign themes to specific blogs, and update D1 `SiteConfig`.
 
 ---
 
@@ -58,29 +59,36 @@ Connect Claude Desktop (via `mcp-bridge.js`) or OAuth-capable clients to `https:
 
 ```mermaid
 flowchart TD
-    Browser[Web Browser] -->|HTTP GET / /cat /slug| Worker[Cloudflare Worker - Hono]
-    Worker -->|Resolve Host -> SiteConfig| Config[src/site.config.js]
-    Worker -->|Query tenant & articles| D1[(Cloudflare D1 SQL)]
+    Browser[Web Browser] -->|GET / /cat /slug| Worker[Cloudflare Worker - Hono]
+    Browser -->|GET /admin & /api/admin/*| AdminAPI[src/admin-api.js + React SPA]
+    Worker -->|Resolve Host -> Blog + Settings + Theme| D1[(Cloudflare D1 SQL)]
     Worker -->|Parse Markdown & TOC| MD[src/markdown.js]
     Worker -->|Render SSR HTML| TPL[src/templates.js]
-    Worker -->|Serve /style.css & /main.js| Assets[src/assets.js]
     Worker -->|Proxy /images/:filename| R2[(Cloudflare R2 Bucket)]
+
+    AdminAPI -->|Verify Access JWT / HMAC Cookie + CSRF| Auth[src/admin-auth.js]
+    AdminAPI -->|CRUD Blogs, Articles, Themes, SiteConfig| D1
+    AdminAPI -->|Upload / List / Delete Media| R2
 
     MCPClient[AI Client / OAuth] -->|POST /mcp| Worker
 ```
 
 ### Key Modules
-* `src/index.js`: Hono router, host/tenant resolution, canonical redirects, SEO endpoints, security headers, and MCP/OAuth mounting.
-* `src/site.config.js`: Centralized `SiteConfig` registry, `resolveSiteConfig`, and validated CSS custom property generator (`buildThemeOverrideCss`).
-* `src/markdown.js`: Frontmatter parser, read-time estimator, slugifier, and `marked` renderer producing heading anchor IDs, TOC metadata, `.table-scroll` wrappers, and copyable `.code-block` containers.
-* `src/templates.js`: Pure SSR template functions for document shell, sticky header, search modal, homepage, category/tag archives, article layout, 404 page, and multi-column footer.
-* `src/assets.js`: Themeable CSS design system (`styleCss`) and progressive-enhancement client script (`mainJs`).
+* `src/index.js`: Hono router, host/tenant resolution, canonical redirects, SEO endpoints, security headers, and Admin/MCP/OAuth mounting.
+* `src/admin-auth.js` & `src/admin-api.js`: Cloudflare Access JWT verification, HMAC-SHA256 `HttpOnly` cookie sessions, CSRF protection, and `/api/admin/*` REST handlers.
+* `admin/` & `src/admin-assets.js`: React 19 + Vite `/admin` SPA compiled into `src/admin-assets.js` via `npm run build:admin`.
+* `src/themes.js`: Built-in themes (`modern-editorial` default, `swiss-minimal`, `tech-blueprint`, `magazine-serif`, `warm-newsletter`), CSS variable compiler, and D1 theme/`blog_settings` CRUD.
+* `src/site.config.js`: Centralized `SiteConfig` defaults, domain registry, sanitizer, and D1 override resolver (`resolveSiteConfig`).
+* `src/markdown.js` & `src/templates.js`: Frontmatter/TOC Markdown renderer and public SSR templates.
+* `src/assets.js`: Public stylesheet (`styleCss`) and progressive-enhancement client script (`mainJs`).
 * `src/seo.js` & `src/tenant-seo.js`: Canonical path rules, category aliases, JSON-LD builders, sitemap, robots.txt, and RSS feed generation.
 * `src/mcp.js` & `src/oauth.js`: MCP JSON-RPC 2.0 endpoint and OAuth 2.1 authorization flow.
 
-### Database Schema (`schema.sql`)
+### Database Schema (`schema.sql` & `migrations/0001_themes_and_settings.sql`)
 * `blogs`: `id` (UUID PK), `domain` (unique), `name`, `tagline`, `categories`, `author`, `author_description`, `hero_image`.
 * `articles`: `id` (UUID PK), `blog_id` (FK -> `blogs.id`), `slug`, `title`, `markdown_content`, `published_at`, `status` (`draft` | `published`).
+* `themes`: `id` (slug PK), `name`, `description`, `is_builtin`, `config_json`, `created_at`, `updated_at`.
+* `blog_settings`: `blog_id` (PK/FK -> `blogs.id`), `theme_id`, `site_config_json`, `updated_at`.
 * `oauth_clients`, `oauth_auth_requests`, `oauth_codes`, `oauth_tokens`: OAuth 2.1 state for `/mcp`.
 
 ---
@@ -89,20 +97,20 @@ flowchart TD
 
 * **Compute & Edge Runtime**: Cloudflare Workers
 * **Routing & API**: Hono (`^4.4.7`)
+* **Admin Frontend**: React 19 (`^19.0.0`) + Vite (`^6.2.0`)
 * **Database**: Cloudflare D1 (SQLite)
 * **Object Storage**: Cloudflare R2
 * **Markdown Engine**: `marked` (`^12.0.2`)
-* **Typography**: Google Fonts (`Newsreader`, `Inter`, `JetBrains Mono`)
+* **Typography**: Google Fonts (dynamic per-theme, defaulting to `Newsreader`, `Inter`, `JetBrains Mono`)
 * **Testing & Emulation**: Node.js `node:test`, Miniflare, Wrangler CLI (`^4.107.0`)
 
 ---
 
 ## Pending Features and Roadmap
 
-* **Cloudflare Workers AI (`env.AI`) Integration**: Add automated draft summarization, tag suggestion, and readability scoring in the MCP authoring workflow after inspecting current Workers AI model catalogs.
-* **Dynamic `SiteConfig` Persistence in D1**: Move per-site theme tokens, disclaimers, and series metadata from `src/site.config.js` into an optional D1 JSON column/table so new tenants added via MCP can customize themes without a Worker redeploy.
-* **Draft Preview Links**: Add HMAC-signed preview URLs for articles with `status = 'draft'`.
-* **Build-Time / Edge Asset Fingerprinting**: Add content-hash cache busting for `/style.css` and `/main.js` when deploying frequent UI updates.
+* **Cloudflare Workers AI (`env.AI`) Integration**: Add automated draft summarization, tag suggestion, and readability scoring in the `/admin` editor and MCP authoring workflow after inspecting current Workers AI model catalogs.
+* **Draft Preview Links**: Add HMAC-signed public preview URLs for articles with `status = 'draft'`.
+* **Revision History**: Store article edit snapshots in D1 for one-click rollback inside `/admin`.
 
 ---
 

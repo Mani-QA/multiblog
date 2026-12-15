@@ -252,98 +252,245 @@ function sanitizeColor(value, fallback) {
   return SAFE_COLOR_RE.test(trimmed) ? trimmed : fallback;
 }
 
+function sanitizeUrl(url) {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Validate and normalize an incoming D1 SiteConfig override object.
+ */
+export function sanitizeSiteConfigInput(input) {
+  if (!input || typeof input !== "object") return {};
+  const out = {};
+
+  if (typeof input.name === "string" && input.name.trim()) {
+    out.name = input.name.trim().slice(0, 120);
+  }
+  if (typeof input.tagline === "string" && input.tagline.trim()) {
+    out.tagline = input.tagline.trim().slice(0, 240);
+  }
+  if (typeof input.description === "string" && input.description.trim()) {
+    out.description = input.description.trim().slice(0, 500);
+  }
+  if (input.defaultTheme === "light" || input.defaultTheme === "dark") {
+    out.defaultTheme = input.defaultTheme;
+  }
+
+  if (input.themeTokens && typeof input.themeTokens === "object") {
+    const tokens = {};
+    for (const mode of ["light", "dark"]) {
+      const src = input.themeTokens[mode];
+      if (src && typeof src === "object") {
+        const modeOut = {};
+        if (typeof src.brand === "string" && SAFE_COLOR_RE.test(src.brand.trim())) {
+          modeOut.brand = src.brand.trim();
+        }
+        if (typeof src.brandSoft === "string" && SAFE_COLOR_RE.test(src.brandSoft.trim())) {
+          modeOut.brandSoft = src.brandSoft.trim();
+        }
+        if (typeof src.accent === "string" && SAFE_COLOR_RE.test(src.accent.trim())) {
+          modeOut.accent = src.accent.trim();
+        }
+        if (Object.keys(modeOut).length > 0) {
+          tokens[mode] = modeOut;
+        }
+      }
+    }
+    if (Object.keys(tokens).length > 0) {
+      out.themeTokens = tokens;
+    }
+  }
+
+  if (input.navigation && typeof input.navigation === "object") {
+    const raw = Number(input.navigation.maxHeaderCategories);
+    if (Number.isFinite(raw) && raw >= 1) {
+      out.navigation = { maxHeaderCategories: Math.min(Math.floor(raw), 12) };
+    }
+  }
+
+  if (input.sidebar && typeof input.sidebar === "object") {
+    const sb = {};
+    if (typeof input.sidebar.title === "string" && input.sidebar.title.trim()) {
+      sb.title = input.sidebar.title.trim().slice(0, 120);
+    }
+    const rawMax = Number(input.sidebar.maxItems);
+    if (Number.isFinite(rawMax) && rawMax >= 1) {
+      sb.maxItems = Math.min(Math.max(1, Math.floor(rawMax)), 5);
+    }
+    if (Object.keys(sb).length > 0) {
+      out.sidebar = sb;
+    }
+  }
+
+  if (input.featuredSeries === null) {
+    out.featuredSeries = null;
+  } else if (input.featuredSeries && typeof input.featuredSeries === "object") {
+    const title = typeof input.featuredSeries.title === "string" ? input.featuredSeries.title.trim() : "";
+    const slug = typeof input.featuredSeries.slug === "string" ? input.featuredSeries.slug.trim() : "";
+    const description =
+      typeof input.featuredSeries.description === "string"
+        ? input.featuredSeries.description.trim().slice(0, 300)
+        : "";
+    if (title || slug) {
+      out.featuredSeries = { title: title.slice(0, 140), slug: slug.slice(0, 140), description };
+    }
+  }
+
+  if (input.footer && typeof input.footer === "object") {
+    const ft = {};
+    if (typeof input.footer.mission === "string") {
+      ft.mission = input.footer.mission.trim().slice(0, 500);
+    }
+    if (typeof input.footer.disclaimer === "string") {
+      ft.disclaimer = input.footer.disclaimer.trim().slice(0, 800);
+    }
+    if (typeof input.footer.copyright === "string") {
+      ft.copyright = input.footer.copyright.trim().slice(0, 200);
+    }
+    if (Array.isArray(input.footer.socialLinks)) {
+      ft.socialLinks = input.footer.socialLinks
+        .filter((item) => item && typeof item.label === "string")
+        .map((item) => ({
+          label: item.label.trim().slice(0, 60),
+          url: sanitizeUrl(item.url),
+        }))
+        .filter((item) => item.label && item.url)
+        .slice(0, 10);
+    }
+    if (Object.keys(ft).length > 0) {
+      out.footer = ft;
+    }
+  }
+
+  return out;
+}
+
 /**
  * Resolve final SiteConfig for a tenant by combining defaults,
- * per-domain configuration, and D1 blog metadata.
+ * per-domain static configuration, D1 blog metadata, and D1 blog_settings overrides.
  */
-export function resolveSiteConfig(blog, homeMeta = null) {
+export function resolveSiteConfig(blog, homeMeta = null, d1SiteConfig = null) {
   const domain = String(blog?.domain || "").toLowerCase();
   const domainCfg = SITE_CONFIGS[domain] || {};
+  const d1 = d1SiteConfig && typeof d1SiteConfig === "object" ? d1SiteConfig : {};
 
-  const name = domainCfg.name || blog?.name || DEFAULT_SITE_CONFIG.name;
-  const tagline = domainCfg.tagline || blog?.tagline || DEFAULT_SITE_CONFIG.tagline;
+  const name = d1.name || domainCfg.name || blog?.name || DEFAULT_SITE_CONFIG.name;
+  const tagline = d1.tagline || domainCfg.tagline || blog?.tagline || DEFAULT_SITE_CONFIG.tagline;
   const description =
+    d1.description ||
     domainCfg.description ||
     homeMeta?.description ||
     blog?.tagline ||
     DEFAULT_SITE_CONFIG.description;
 
-  const defaultTheme =
-    domainCfg.defaultTheme === "dark" ? "dark" : DEFAULT_SITE_CONFIG.defaultTheme;
+  const rawDefaultTheme = d1.defaultTheme || domainCfg.defaultTheme || DEFAULT_SITE_CONFIG.defaultTheme;
+  const defaultTheme = rawDefaultTheme === "dark" ? "dark" : "light";
+
+  const hasExplicitD1BrandTokens = Boolean(
+    d1.themeTokens &&
+      (d1.themeTokens.light?.brand ||
+        d1.themeTokens.light?.brandSoft ||
+        d1.themeTokens.light?.accent ||
+        d1.themeTokens.dark?.brand ||
+        d1.themeTokens.dark?.brandSoft ||
+        d1.themeTokens.dark?.accent)
+  );
 
   const lightTokens = {
     brand: sanitizeColor(
-      domainCfg.themeTokens?.light?.brand,
+      d1.themeTokens?.light?.brand ?? domainCfg.themeTokens?.light?.brand,
       DEFAULT_SITE_CONFIG.themeTokens.light.brand
     ),
     brandSoft: sanitizeColor(
-      domainCfg.themeTokens?.light?.brandSoft,
+      d1.themeTokens?.light?.brandSoft ?? domainCfg.themeTokens?.light?.brandSoft,
       DEFAULT_SITE_CONFIG.themeTokens.light.brandSoft
     ),
     accent: sanitizeColor(
-      domainCfg.themeTokens?.light?.accent,
+      d1.themeTokens?.light?.accent ?? domainCfg.themeTokens?.light?.accent,
       DEFAULT_SITE_CONFIG.themeTokens.light.accent
     ),
   };
 
   const darkTokens = {
     brand: sanitizeColor(
-      domainCfg.themeTokens?.dark?.brand,
+      d1.themeTokens?.dark?.brand ?? domainCfg.themeTokens?.dark?.brand,
       DEFAULT_SITE_CONFIG.themeTokens.dark.brand
     ),
     brandSoft: sanitizeColor(
-      domainCfg.themeTokens?.dark?.brandSoft,
+      d1.themeTokens?.dark?.brandSoft ?? domainCfg.themeTokens?.dark?.brandSoft,
       DEFAULT_SITE_CONFIG.themeTokens.dark.brandSoft
     ),
     accent: sanitizeColor(
-      domainCfg.themeTokens?.dark?.accent,
+      d1.themeTokens?.dark?.accent ?? domainCfg.themeTokens?.dark?.accent,
       DEFAULT_SITE_CONFIG.themeTokens.dark.accent
     ),
   };
 
   const rawMaxHeader = Number(
-    domainCfg.navigation?.maxHeaderCategories ??
+    d1.navigation?.maxHeaderCategories ??
+      domainCfg.navigation?.maxHeaderCategories ??
       DEFAULT_SITE_CONFIG.navigation.maxHeaderCategories
   );
   const maxHeaderCategories = Math.max(1, Number.isFinite(rawMaxHeader) ? rawMaxHeader : 6);
 
   const rawMaxSidebar = Number(
-    domainCfg.sidebar?.maxItems ?? DEFAULT_SITE_CONFIG.sidebar.maxItems
+    d1.sidebar?.maxItems ??
+      domainCfg.sidebar?.maxItems ??
+      DEFAULT_SITE_CONFIG.sidebar.maxItems
   );
   // Strictly cap sidebar items at 5 per template specification
   const maxItems = Math.min(Math.max(1, Number.isFinite(rawMaxSidebar) ? rawMaxSidebar : 5), 5);
 
   const sidebarTitle =
-    domainCfg.sidebar?.title || DEFAULT_SITE_CONFIG.sidebar.title;
+    d1.sidebar?.title || domainCfg.sidebar?.title || DEFAULT_SITE_CONFIG.sidebar.title;
 
-  const featuredSeries = domainCfg.featuredSeries
+  const rawSeries = d1.featuredSeries === null ? undefined : d1.featuredSeries || domainCfg.featuredSeries;
+  const featuredSeries = rawSeries
     ? {
-        title: String(domainCfg.featuredSeries.title || ""),
-        slug: String(domainCfg.featuredSeries.slug || ""),
-        description: domainCfg.featuredSeries.description
-          ? String(domainCfg.featuredSeries.description)
-          : "",
+        title: String(rawSeries.title || ""),
+        slug: String(rawSeries.slug || ""),
+        description: rawSeries.description ? String(rawSeries.description) : "",
       }
     : undefined;
 
   const footerMission =
+    (typeof d1.footer?.mission === "string" && d1.footer.mission) ||
     domainCfg.footer?.mission ||
     blog?.author_description ||
     DEFAULT_SITE_CONFIG.footer.mission;
 
   const footerDisclaimer =
-    typeof domainCfg.footer?.disclaimer === "string"
+    typeof d1.footer?.disclaimer === "string"
+      ? d1.footer.disclaimer.trim()
+      : typeof domainCfg.footer?.disclaimer === "string"
       ? domainCfg.footer.disclaimer.trim()
       : DEFAULT_SITE_CONFIG.footer.disclaimer;
 
-  const socialLinks = Array.isArray(domainCfg.footer?.socialLinks)
-    ? domainCfg.footer.socialLinks.filter(
-        (item) => item && typeof item.label === "string" && typeof item.url === "string"
-      )
+  const rawLinks = Array.isArray(d1.footer?.socialLinks)
+    ? d1.footer.socialLinks
+    : Array.isArray(domainCfg.footer?.socialLinks)
+    ? domainCfg.footer.socialLinks
     : [];
+  const socialLinks = rawLinks.filter(
+    (item) => item && typeof item.label === "string" && typeof item.url === "string"
+  );
 
   const copyright =
-    domainCfg.footer?.copyright || `© 2026 ${name}. All rights reserved.`;
+    d1.footer?.copyright ||
+    domainCfg.footer?.copyright ||
+    `© 2026 ${name}. All rights reserved.`;
 
   return {
     domain,
@@ -351,6 +498,7 @@ export function resolveSiteConfig(blog, homeMeta = null) {
     tagline,
     description,
     defaultTheme,
+    hasExplicitD1BrandTokens,
     themeTokens: {
       light: lightTokens,
       dark: darkTokens,

@@ -4,14 +4,19 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8787",
-    "deploy": "wrangler deploy",
+    "build:admin": "vite build --config admin/vite.config.js && node scripts/pack-admin-assets.js",
+    "deploy": "npm run build:admin && wrangler deploy",
     "test": "node --test test/oauth-redirect.test.js test/seo.test.js test/serve.test.js"
   },
   "dependencies": {
     "hono": "^4.4.7",
-    "marked": "^12.0.2"
+    "marked": "^12.0.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0",
     "wrangler": "^4.107.0"
   }
 }

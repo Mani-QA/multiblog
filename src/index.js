@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import { styleCss, mainJs } from "./assets.js";
 import { mountOAuth, escapeHtml } from "./oauth.js";
 import { handleMcp } from "./mcp.js";
+import { mountAdmin } from "./admin-api.js";
 import { resolveSiteConfig } from "./site.config.js";
+import { getBlogSettings, getTheme } from "./themes.js";
 import {
   slugify,
   parseFrontmatter,
@@ -241,6 +243,7 @@ app.get("/images/:filename", (c) => blogImage(c, c.req.param("filename")));
 app.get("/og-image.png", (c) => blogImage(c, "og-image.png"));
 
 mountOAuth(app);
+mountAdmin(app);
 app.all("/mcp", handleMcp);
 app.all("/mcp/", handleMcp);
 
@@ -270,15 +273,7 @@ app.get("*", async (c) => {
     return c.redirect(`${path.replace(/\/+$/, "")}${url.search}`, 301);
   }
 
-  const home = homePageMeta(blog.domain);
-  const siteConfig = resolveSiteConfig(blog, home);
-  const blogAuthor = blog.author || siteConfig.name;
-  const blogAuthorDesc = blog.author_description || siteConfig.footer.mission;
-  const blogHeroImage = blog.hero_image || "";
-  const origin = `https://${host}`;
-  const feedHref = `${origin}/feed.xml`;
-
-  const [rawArticlesResult, r2Files] = await Promise.all([
+  const [rawArticlesResult, r2Files, blogSettings] = await Promise.all([
     db
       .prepare(
         'SELECT * FROM articles WHERE blog_id = ? AND status = "published" ORDER BY published_at DESC'
@@ -286,7 +281,16 @@ app.get("*", async (c) => {
       .bind(blog.id)
       .all(),
     listBlogR2Files(c.env.BUCKET, blog.id),
+    getBlogSettings(db, blog.id),
   ]);
+  const theme = await getTheme(db, blogSettings.theme_id);
+  const home = homePageMeta(blog.domain);
+  const siteConfig = resolveSiteConfig(blog, home, blogSettings.siteConfig);
+  const blogAuthor = blog.author || siteConfig.name;
+  const blogAuthorDesc = blog.author_description || siteConfig.footer.mission;
+  const blogHeroImage = blog.hero_image || "";
+  const origin = `https://${host}`;
+  const feedHref = `${origin}/feed.xml`;
   const rawArticles = rawArticlesResult.results;
 
   const articles = rawArticles.map((art) => {
@@ -412,6 +416,7 @@ app.get("*", async (c) => {
   const layout = (opts) =>
     renderDocument({
       siteConfig,
+      theme,
       categories: blogCategories,
       categoryPaths,
       categoryCounts,

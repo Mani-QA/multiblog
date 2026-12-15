@@ -1,8 +1,13 @@
 import { escapeHtml } from "./oauth.js";
-import { buildThemeOverrideCss } from "./site.config.js";
+import {
+  DEFAULT_THEME_ID,
+  buildThemeStyleSheet,
+  buildGoogleFontsHref,
+  resolveEffectiveBrandTokens,
+} from "./themes.js";
 
 const FEED_PAGE_SIZE = 9;
-const ASSET_VERSION = "20261207c";
+const ASSET_VERSION = "20261215a";
 
 const ICON_SEARCH = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
 const ICON_SUN = `<svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
@@ -743,6 +748,7 @@ export function renderNotFoundPage(siteConfig) {
 
 export function renderDocument({
   siteConfig,
+  theme = null,
   title,
   description,
   content,
@@ -768,15 +774,22 @@ export function renderDocument({
   const defaultDark = siteConfig.defaultTheme === "dark" ? "true" : "false";
   const themeInitScript = `<script>(function(){try{var k="editorial-theme";var t=localStorage.getItem(k);var d=t==="dark"||(!t&&${defaultDark});if(d){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(e){if(${defaultDark}){document.documentElement.classList.add("dark");}}})();</script>`;
 
-  const themeOverrideCss = buildThemeOverrideCss(siteConfig);
+  const themeOverrideCss = buildThemeStyleSheet(theme, siteConfig);
+  const fontsHref = buildGoogleFontsHref(theme);
+  const effectiveBrand = resolveEffectiveBrandTokens(theme, siteConfig);
+  const themeId = escapeHtml(theme?.id || DEFAULT_THEME_ID);
+  const headerStyle = escapeHtml(theme?.config?.layout?.headerStyle || "glass");
+  const heroStyle = escapeHtml(theme?.config?.layout?.heroStyle || "split");
+  const cardShadow = escapeHtml(theme?.config?.layout?.cardShadow || "subtle");
+
   const initialChar = escapeHtml((siteConfig.name || "E").trim().slice(0, 1).toUpperCase());
-  const brandFill = encodeURIComponent(siteConfig.themeTokens.light.brand);
+  const brandFill = encodeURIComponent(effectiveBrand.light.brand);
   const faviconHref = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='${brandFill}'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-weight='700' font-size='18' fill='%23FAF9F6'%3E${encodeURIComponent(
     initialChar
   )}%3C/text%3E%3C/svg%3E`;
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme-id="${themeId}" data-header-style="${headerStyle}" data-hero-style="${heroStyle}" data-card-shadow="${cardShadow}">
 <head>
   <meta charset="utf-8" />
   <title>${safeTitle}</title>
@@ -787,7 +800,7 @@ export function renderDocument({
   <meta name="robots" content="index, follow" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" />
+  <link rel="stylesheet" href="${escapeHtml(fontsHref)}" />
   ${themeInitScript}
   <link rel="stylesheet" href="/style.css?v=${ASSET_VERSION}" />
   <style id="site-theme-tokens">${themeOverrideCss}</style>

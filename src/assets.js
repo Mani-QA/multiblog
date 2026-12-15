@@ -5,6 +5,10 @@ export const styleCss = `/* Modern Editorial Multi-Site Design System */
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
+  --radius-card: 0.75rem;
+  --radius-btn: 0.5rem;
+  --radius-badge: 9999px;
+
   --bg-page: #FAF9F6;
   --bg-surface: #FFFFFF;
   --bg-subtle: #F2F0EA;
@@ -173,7 +177,7 @@ a {
   font-weight: 600;
   line-height: 1.2;
   padding: 0.25rem 0.625rem;
-  border-radius: 9999px;
+  border-radius: var(--radius-badge);
   text-decoration: none;
   transition: opacity 0.15s ease;
 }
@@ -205,6 +209,17 @@ a {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+html[data-header-style="solid"] .site-header {
+  background-color: var(--bg-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-header-style="double-rule"] .site-header {
+  background-color: var(--bg-page);
+  border-bottom: 3px double var(--border-subtle);
 }
 
 .header-inner {
@@ -461,6 +476,11 @@ html.dark .theme-toggle .icon-moon {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+html[data-hero-style="grid-pattern"] .editorial-hero {
+  background-image: radial-gradient(color-mix(in srgb, var(--border-subtle) 85%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
 @media (min-width: 1024px) {
   .editorial-hero {
     padding: 2.5rem 0 2rem;
@@ -561,7 +581,7 @@ html.dark .theme-toggle .icon-moon {
 .hero-feature-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
   padding: 1.25rem;
   box-shadow: var(--shadow-xs);
 }
@@ -807,9 +827,10 @@ html.dark .theme-toggle .icon-moon {
   flex-direction: column;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
   overflow: hidden;
   cursor: pointer;
+  box-shadow: var(--shadow-xs);
   transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -928,7 +949,7 @@ html.dark .theme-toggle .icon-moon {
   justify-content: center;
   gap: 0.5rem;
   padding: 0.625rem 1.25rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-btn);
   font-family: var(--font-sans);
   font-size: 0.875rem;
   font-weight: 600;
@@ -1019,8 +1040,27 @@ html.dark .theme-toggle .icon-moon {
 .sidebar-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
   padding: 1.25rem;
+  box-shadow: var(--shadow-xs);
+}
+
+html[data-card-shadow="none"] .article-card,
+html[data-card-shadow="none"] .hero-feature-card,
+html[data-card-shadow="none"] .sidebar-card {
+  box-shadow: none;
+}
+
+html[data-card-shadow="elevated"] .article-card,
+html[data-card-shadow="elevated"] .hero-feature-card,
+html[data-card-shadow="elevated"] .sidebar-card {
+  box-shadow: 0 8px 24px -8px rgba(20, 23, 26, 0.1);
+}
+
+html.dark[data-card-shadow="elevated"] .article-card,
+html.dark[data-card-shadow="elevated"] .hero-feature-card,
+html.dark[data-card-shadow="elevated"] .sidebar-card {
+  box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.45);
 }
 
 .sidebar-title {

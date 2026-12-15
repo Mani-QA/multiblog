@@ -1,5 +1,15 @@
 import { verifyMcpAccess, mcpUnauthorized } from "./oauth.js";
 import { editorialPublishedAt } from "./seo.js";
+import {
+  DEFAULT_THEME_ID,
+  ensureThemeSchema,
+  listThemes,
+  createTheme,
+  updateTheme,
+  assignThemeToBlog,
+  upsertBlogSettings,
+} from "./themes.js";
+import { sanitizeSiteConfigInput } from "./site.config.js";
 
 const MCP_PROTOCOL_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,180}$/;
@@ -132,9 +142,84 @@ async function handleMcp(c) {
                 categories: { type: "string", description: "Optional list of categories separated by comma" },
                 author: { type: "string", description: "Optional author name of the blog owner" },
                 author_description: { type: "string", description: "Optional bio description of the author" },
-                hero_image: { type: "string", description: "Optional hero image URL of the blog" }
+                hero_image: { type: "string", description: "Optional hero image URL of the blog" },
+                theme_id: { type: "string", description: "Optional theme ID to assign (defaults to 'modern-editorial')" }
               },
               required: ["name", "domain"]
+            }
+          },
+          {
+            name: "list_themes",
+            description: "Lists all available built-in and custom blog themes.",
+            inputSchema: { type: "object", properties: {} }
+          },
+          {
+            name: "create_theme",
+            description: "Creates a new custom blog theme with fonts, layout tokens, Light/Dark palettes, and optional custom CSS.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                id: { type: "string", description: "Optional URL-safe theme ID (e.g. 'nordic-ink'); derived from name if omitted" },
+                name: { type: "string", description: "Human-readable theme name" },
+                description: { type: "string", description: "Optional theme description" },
+                base_theme_id: { type: "string", description: "Optional existing theme ID to inherit defaults from (defaults to 'modern-editorial')" },
+                fonts: {
+                  type: "object",
+                  description: "Optional font stacks { serif, sans, mono, googleFontsQuery }"
+                },
+                layout: {
+                  type: "object",
+                  description: "Optional layout options { cardRadius, buttonRadius, badgeRadius, headerStyle, heroStyle, cardShadow }"
+                },
+                tokens: {
+                  type: "object",
+                  description: "Optional Light/Dark color palettes { light: {...}, dark: {...} }"
+                },
+                customCss: { type: "string", description: "Optional extra CSS appended when the theme is active" }
+              },
+              required: ["name"]
+            }
+          },
+          {
+            name: "update_theme",
+            description: "Updates an existing theme's name, description, fonts, layout, color tokens, or custom CSS.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                theme_id: { type: "string", description: "ID of the theme to update" },
+                name: { type: "string", description: "Updated theme name" },
+                description: { type: "string", description: "Updated description" },
+                fonts: { type: "object", description: "Partial font overrides" },
+                layout: { type: "object", description: "Partial layout overrides" },
+                tokens: { type: "object", description: "Partial Light/Dark color token overrides" },
+                customCss: { type: "string", description: "Updated custom CSS" }
+              },
+              required: ["theme_id"]
+            }
+          },
+          {
+            name: "assign_theme_to_blog",
+            description: "Assigns an existing theme to a specific blog tenant.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                blog_id: { type: "string", description: "UUID of the blog" },
+                theme_id: { type: "string", description: "ID of the theme to assign" }
+              },
+              required: ["blog_id", "theme_id"]
+            }
+          },
+          {
+            name: "update_blog_config",
+            description: "Updates per-blog SiteConfig options stored in D1 (identity, sidebar, disclaimer, brand overrides, etc.).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                blog_id: { type: "string", description: "UUID of the blog" },
+                theme_id: { type: "string", description: "Optional theme ID to assign at the same time" },
+                site_config: { type: "object", description: "SiteConfig override object stored in D1" }
+              },
+              required: ["blog_id", "site_config"]
             }
           },
           {
@@ -211,16 +296,29 @@ async function handleMcp(c) {
   if (method === "tools/call") {
     const { name, arguments: args } = params;
     try {
+      await ensureThemeSchema(db);
       if (name === "list_blogs") {
-        const { results } = await db.prepare("SELECT id, name, domain, tagline, categories, author, author_description, hero_image FROM blogs").all();
+        const [{ results }, { results: settingsRows }] = await Promise.all([
+          db.prepare("SELECT id, name, domain, tagline, categories, author, author_description, hero_image FROM blogs").all(),
+          db.prepare("SELECT blog_id, theme_id, site_config_json FROM blog_settings").all()
+        ]);
+        const settingsMap = new Map((settingsRows || []).map((s) => [s.blog_id, s]));
+        const enriched = (results || []).map((b) => {
+          const s = settingsMap.get(b.id);
+          let siteConfig = {};
+          try {
+            if (s?.site_config_json) siteConfig = JSON.parse(s.site_config_json);
+          } catch {}
+          return { ...b, theme_id: s?.theme_id || DEFAULT_THEME_ID, site_config: siteConfig };
+        });
         return c.json({
           jsonrpc: "2.0",
-          result: { content: [{ type: "text", text: JSON.stringify(results) }] },
+          result: { content: [{ type: "text", text: JSON.stringify(enriched) }] },
           id
         });
       }
       if (name === "create_blog") {
-        const { name: blogName, domain, tagline, categories, author, author_description, hero_image } = args;
+        const { name: blogName, domain, tagline, categories, author, author_description, hero_image, theme_id } = args;
         const existing = await db.prepare("SELECT id FROM blogs WHERE domain = ?").bind(domain).first();
         if (existing) {
           return c.json({
@@ -233,10 +331,79 @@ async function handleMcp(c) {
         await db.prepare(
           "INSERT INTO blogs (id, domain, name, tagline, categories, author, author_description, hero_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         ).bind(blogId, domain, blogName, tagline || null, categories || null, author || null, author_description || null, hero_image || null).run();
+        const assignedTheme = theme_id || DEFAULT_THEME_ID;
+        await upsertBlogSettings(db, blogId, { themeId: assignedTheme, siteConfig: {} });
         return c.json({
           jsonrpc: "2.0",
-          result: { content: [{ type: "text", text: JSON.stringify({ success: true, blog_id: blogId }) }] },
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, blog_id: blogId, theme_id: assignedTheme }) }] },
           id
+        });
+      }
+      if (name === "list_themes") {
+        const themes = await listThemes(db);
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify(themes) }] },
+          id
+        });
+      }
+      if (name === "create_theme") {
+        const theme = await createTheme(db, args);
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, theme }) }] },
+          id
+        });
+      }
+      if (name === "update_theme") {
+        const { theme_id, ...patch } = args || {};
+        const theme = await updateTheme(db, theme_id, patch);
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, theme }) }] },
+          id
+        });
+      }
+      if (name === "assign_theme_to_blog") {
+        const { blog_id, theme_id } = args || {};
+        const settings = await assignThemeToBlog(db, blog_id, theme_id);
+        return c.json({
+          jsonrpc: "2.0",
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, blog_id, theme_id: settings.theme_id }) }] },
+          id
+        });
+      }
+      if (name === "update_blog_config") {
+        const { blog_id, theme_id, site_config } = args || {};
+        const blog = await db.prepare("SELECT id FROM blogs WHERE id = ?").bind(blog_id).first();
+        if (!blog) {
+          return c.json({
+            jsonrpc: "2.0",
+            error: { code: -32602, message: `Blog '${blog_id}' not found.` },
+            id
+          }, 404);
+        }
+        const sanitized = sanitizeSiteConfigInput(site_config);
+        const settings = await upsertBlogSettings(db, blog_id, {
+          themeId: theme_id,
+          siteConfig: sanitized,
+        });
+        return c.json({
+          jsonrpc: "2.0",
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  success: true,
+                  blog_id,
+                  theme_id: settings.theme_id,
+                  site_config: settings.siteConfig || {},
+                }),
+              },
+            ],
+          },
+          id,
         });
       }
       if (name === "list_articles") {

@@ -144,9 +144,9 @@ export const SITE_CONFIGS = {
   },
   "qablog.net": {
     name: "QA Blog",
-    tagline: "The independent blueprint for quality engineering & automation.",
+    tagline: "The Independent Blueprint for Software Quality Assurance, Automation & Performance Engineering",
     description:
-      "Systems-level essays on test automation architectures, CI/CD quality gates, performance engineering, and exploratory testing.",
+      "Deep dives into quality engineering, Playwright framework architecture, AI-assisted testing, enterprise SaaS automation, QA fundamentals, test management, CI/CD quality gates, and performance engineering.",
     defaultTheme: "light",
     themeTokens: {
       light: {
@@ -161,7 +161,7 @@ export const SITE_CONFIGS = {
       },
     },
     navigation: {
-      maxHeaderCategories: 5,
+      maxHeaderCategories: 6,
     },
     sidebar: {
       title: "Featured Posts",
@@ -169,10 +169,13 @@ export const SITE_CONFIGS = {
     },
     footer: {
       mission:
-        "Practical engineering field notes on reliable test suites, observability-driven QA, and resilient release pipelines.",
+        "Practical engineering field notes on reliable test suites, AI-assisted QA workflows, observability-driven testing, and resilient release pipelines.",
       disclaimer: "",
-      socialLinks: [],
-      copyright: "© 2026 QA Blog. All rights reserved.",
+      socialLinks: [
+        { label: "RSS Feed", url: "/feed.xml" },
+        { label: "Written by ManiG", url: "https://ManiG.dev" },
+      ],
+      copyright: "© 2026 QABlog.net. Written with ♥ by ManiG.",
     },
   },
   "thuriha.com": {

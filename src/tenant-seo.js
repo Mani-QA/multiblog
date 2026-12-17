@@ -63,6 +63,11 @@ const HOME = {
     title: "BankingBlog - Guide to Canadian Bank Accounts, Credit Cards and Investments",
     description: BANKING_DESCRIPTION,
     siteDescription: BANKING_DESCRIPTION
+  },
+  "qablog.net": {
+    title: "QA Blog - The Software Quality Assurance Blueprint",
+    description: "Expert deep dives into quality engineering, Playwright automation frameworks, AI-assisted testing, enterprise SaaS QA, QA fundamentals, test management, and CI/CD quality gates.",
+    siteDescription: "Independent blueprint for software quality assurance, test automation, AI testing workflows, and performance engineering."
   }
 };
 
@@ -143,6 +148,48 @@ const CATEGORY_PAGES = {
     remittance: {
       title: "Remittance",
       description: BANKING_DESCRIPTION
+    }
+  },
+  "qablog.net": {
+    "strategy-architecture": {
+      title: "Strategy & Architecture - QABlog.net",
+      description: "Technical blueprints detailing QA engineering structure, shift-left design patterns, and contract-first integration pipelines."
+    },
+    "qa-fundamentals": {
+      title: "QA Fundamentals - QABlog.net",
+      description: "Core QA knowledge for modern delivery teams: STLC in continuous delivery, risk-based testing, traceability, regression strategy, test phases, and testing types."
+    },
+    "test-management": {
+      title: "Test Management - QABlog.net",
+      description: "Ready-to-use templates and governance guidance for master test strategies, test completion reports, and release readiness sign-off."
+    },
+    "test-automation": {
+      title: "Test Automation - QABlog.net",
+      description: "Blueprints for robust test automation runs, Playwright framework architecture, test isolation models, reporting, and execution strategies."
+    },
+    "enterprise-saas-testing": {
+      title: "Enterprise SaaS Testing - QABlog.net",
+      description: "Test automation approaches for enterprise platforms such as Salesforce, SAP S/4HANA Fiori, and ServiceNow."
+    },
+    "ai-testing": {
+      title: "AI Testing - QABlog.net",
+      description: "Where AI genuinely improves the software testing life cycle, how it fails, and the governance guardrails production QA teams need."
+    },
+    "ai-prompt-library": {
+      title: "AI Prompt Library - QABlog.net",
+      description: "Copy-paste, production-tested prompts for coding agents and LLMs: test case generation for Zephyr and Qase, framework scaffolding, and test result analysis."
+    },
+    "cicd-pipelines": {
+      title: "CI/CD Pipelines - QABlog.net",
+      description: "Integrating automated QA checks in continuous integration and deployment pipelines to detect bugs early."
+    },
+    "performance-engineering": {
+      title: "Performance Engineering - QABlog.net",
+      description: "Load testing, concurrency profiling, latency budgets, and system resource optimization."
+    },
+    "exploratory-testing": {
+      title: "Exploratory Testing - QABlog.net",
+      description: "Evaluating quality metrics, session-based exploratory testing logs, system behavior, and manual cognitive exploration."
     }
   }
 };

@@ -47,6 +47,15 @@ const FONT_PRESETS = [
     googleFontsQuery:
       "family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,500;0,600;0,700;1,500&display=swap",
   },
+  {
+    id: "editorial-roboto-slab",
+    label: "Roboto Slab + Open Sans (Editorial Coral)",
+    serif: '"Roboto Slab", Georgia, serif',
+    sans: '"Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    googleFontsQuery:
+      "family=JetBrains+Mono:wght@400;500;600&family=Open+Sans:ital,wght@0,400;0,600;0,700;1,400&family=Roboto+Slab:wght@400;600;700&display=swap",
+  },
 ];
 
 const PALETTE_FIELDS = [

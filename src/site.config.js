@@ -144,20 +144,20 @@ export const SITE_CONFIGS = {
   },
   "qablog.net": {
     name: "QA Blog",
-    tagline: "The Independent Blueprint for Software Quality Assurance, Automation & Performance Engineering",
+    tagline: "Quality Assurance in the world of AI",
     description:
-      "Deep dives into quality engineering, Playwright framework architecture, AI-assisted testing, enterprise SaaS automation, QA fundamentals, test management, CI/CD quality gates, and performance engineering.",
+      "Explore how artificial intelligence and large language models are transforming automated testing, visual regression verification, and self-healing test execution.",
     defaultTheme: "light",
     themeTokens: {
       light: {
-        brand: "#0F5C6E",
-        brandSoft: "#E6F4F7",
-        accent: "#C2410C",
+        brand: "#F56A6A",
+        brandSoft: "#FFF0F0",
+        accent: "#C94141",
       },
       dark: {
-        brand: "#38BDF8",
-        brandSoft: "#0C2733",
-        accent: "#FB923C",
+        brand: "#F56A6A",
+        brandSoft: "#351C1E",
+        accent: "#FB8585",
       },
     },
     navigation: {
@@ -169,7 +169,7 @@ export const SITE_CONFIGS = {
     },
     footer: {
       mission:
-        "Practical engineering field notes on reliable test suites, AI-assisted QA workflows, observability-driven testing, and resilient release pipelines.",
+        "The Independent Blueprint for Software Quality Assurance, Automation & Performance Engineering.",
       disclaimer: "",
       socialLinks: [
         { label: "RSS Feed", url: "/feed.xml" },

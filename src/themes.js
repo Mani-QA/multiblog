@@ -58,6 +58,15 @@ export const FONT_PRESETS = [
     googleFontsQuery:
       "family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,500;0,600;0,700;1,500&display=swap",
   },
+  {
+    id: "editorial-roboto-slab",
+    label: "Roboto Slab + Open Sans (Editorial Coral)",
+    serif: '"Roboto Slab", Georgia, serif',
+    sans: '"Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    googleFontsQuery:
+      "family=JetBrains+Mono:wght@400;500;600&family=Open+Sans:ital,wght@0,400;0,600;0,700;1,400&family=Roboto+Slab:wght@400;600;700&display=swap",
+  },
 ];
 
 export const BUILTIN_THEMES = [
@@ -309,6 +318,77 @@ export const BUILTIN_THEMES = [
         },
       },
       customCss: "",
+    },
+  },
+  {
+    id: "qablog-editorial",
+    name: "Editorial Coral (QABlog)",
+    description:
+      "Crisp white canvas with Roboto Slab display type, Open Sans prose, #F5F6F7 sidebar cards, and signature #F56A6A coral accent bars from QABlog.net.",
+    is_builtin: 1,
+    config: {
+      fonts: {
+        serif: '"Roboto Slab", Georgia, serif',
+        sans: '"Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+        googleFontsQuery:
+          "family=JetBrains+Mono:wght@400;500;600&family=Open+Sans:ital,wght@0,400;0,600;0,700;1,400&family=Roboto+Slab:wght@400;600;700&display=swap",
+      },
+      layout: {
+        cardRadius: "0.375rem",
+        buttonRadius: "0.375rem",
+        badgeRadius: "0.25rem",
+        headerStyle: "solid",
+        heroStyle: "split",
+        cardShadow: "none",
+      },
+      tokens: {
+        light: {
+          bgPage: "#FFFFFF",
+          bgSurface: "#FFFFFF",
+          bgSubtle: "#F5F6F7",
+          borderSubtle: "#D2D7D9",
+          textPrimary: "#3D4449",
+          textBody: "#464E54",
+          textMuted: "#6B747B",
+          brand: "#F56A6A",
+          brandSoft: "#FFF0F0",
+          accent: "#C94141",
+        },
+        dark: {
+          bgPage: "#16191D",
+          bgSurface: "#1E2228",
+          bgSubtle: "#252A32",
+          borderSubtle: "#313844",
+          textPrimary: "#F3F5F7",
+          textBody: "#CFD5DC",
+          textMuted: "#96A0AB",
+          brand: "#F56A6A",
+          brandSoft: "#351C1E",
+          accent: "#FB8585",
+        },
+      },
+      customCss: [
+        '.site-header{border-bottom:4px solid var(--brand);}',
+        '.brand-wordmark{color:var(--text-primary);font-weight:700;letter-spacing:-0.015em;}',
+        '.brand-wordmark:hover{color:var(--brand);}',
+        '.header-nav-link{font-size:0.78rem;letter-spacing:0.055em;text-transform:uppercase;color:var(--text-primary);}',
+        '.header-nav-link.is-active{color:var(--accent);}',
+        '.section-heading,.sidebar-title{position:relative;padding-bottom:0.55rem;margin-bottom:1.25rem;}',
+        '.section-heading::after,.sidebar-title::after{content:"";position:absolute;left:0;bottom:0;width:5rem;height:3px;background-color:var(--brand);}',
+        '.sidebar-card{background-color:var(--bg-subtle);border-color:var(--border-subtle);}',
+        '.article-card{transition:border-color 0.2s ease,transform 0.2s ease;}',
+        '.article-card:hover{border-color:var(--brand);}',
+        '.article-card-thumb img{transition:transform 0.25s ease;}',
+        '.article-card:hover .article-card-thumb img{transform:scale(1.03);}',
+        '.badge-category{color:var(--accent);text-transform:uppercase;letter-spacing:0.05em;font-size:0.7rem;}',
+        '.feed-tab.is-active,.topic-pill.is-active{background-color:var(--accent);border-color:var(--accent);color:#FFFFFF;}',
+        '.btn-secondary{border:2px solid var(--brand);color:var(--accent);font-family:var(--font-serif);font-size:0.78rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;background:transparent;}',
+        '.btn-secondary:hover{background-color:var(--brand-soft);border-color:var(--brand);color:var(--accent);}',
+        '.prose a:not(.heading-anchor){color:var(--accent);}',
+        'html.dark .badge-category,html.dark .header-nav-link.is-active,html.dark .btn-secondary,html.dark .prose a:not(.heading-anchor){color:var(--brand);}',
+        'html.dark .topic-pill.is-active,html.dark .feed-tab.is-active{background-color:var(--brand);border-color:var(--brand);color:#16191D;}',
+      ].join("\n"),
     },
   },
 ];

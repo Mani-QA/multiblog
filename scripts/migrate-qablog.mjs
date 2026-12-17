@@ -268,9 +268,12 @@ function buildMigratedMarkdown(slug, rawContent) {
     `category: ${JSON.stringify(category)}`,
     `coverImage: ${JSON.stringify(coverImage)}`,
     `coverAlt: ${JSON.stringify(`Cover illustration for ${title}`)}`,
+    slug === "modern-qa-and-ai-testing-architecture" ? "featured: true" : null,
     "---",
     "",
-  ].join("\n");
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
 
   return { title, pubDate, markdown: head + body };
 }

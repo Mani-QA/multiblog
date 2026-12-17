@@ -6,6 +6,18 @@
 // bankingblog.net is prepared here but is not a Cloudflare custom domain yet.
 // The owner attaches the apex and moves DNS. Do not add it to wrangler routes.
 
+export const CATEGORY_REDIRECTS = {
+  "qablog.net": {
+    "performance-engineering": "/ci-cd-pipelines",
+    "cicd-pipelines": "/ci-cd-pipelines",
+    "exploratory-testing": "/qa-fundamentals",
+  },
+};
+
+export function categoryRedirectTarget(domain, segment) {
+  return CATEGORY_REDIRECTS[domain]?.[segment] || null;
+}
+
 export const LEGACY_POST_HOSTS = new Set([
   "canadavisa.pro",
   "moneyblog.site",
@@ -153,43 +165,35 @@ const CATEGORY_PAGES = {
   "qablog.net": {
     "strategy-architecture": {
       title: "Strategy & Architecture - QABlog.net",
-      description: "Technical blueprints detailing QA engineering structure, shift-left design patterns, and contract-first integration pipelines."
+      description: "Org-level QA architecture decisions: shift-left transformation, accessibility standards, and end-to-end quality platforms."
     },
     "qa-fundamentals": {
       title: "QA Fundamentals - QABlog.net",
-      description: "Core QA knowledge for modern delivery teams: STLC in continuous delivery, risk-based testing, traceability, regression strategy, test phases, and testing types."
+      description: "Core QA concepts, STLC phases, risk-based matrices, exploratory heuristics, traceability, and late-2026 testing types."
     },
     "test-management": {
       title: "Test Management - QABlog.net",
-      description: "Ready-to-use templates and governance guidance for master test strategies, test completion reports, and release readiness sign-off."
+      description: "Test plans, master test strategy templates, completion reports, DRE metrics, and release readiness sign-off."
     },
     "test-automation": {
       title: "Test Automation - QABlog.net",
-      description: "Blueprints for robust test automation runs, Playwright framework architecture, test isolation models, reporting, and execution strategies."
+      description: "Playwright v1.66 architecture, framework comparisons, Test Agents, visual/API tooling, and observability reporting."
     },
     "enterprise-saas-testing": {
       title: "Enterprise SaaS Testing - QABlog.net",
-      description: "Test automation approaches for enterprise platforms such as Salesforce, SAP S/4HANA Fiori, and ServiceNow."
+      description: "Automated testing patterns for enterprise SaaS platforms including ServiceNow, SAP S/4HANA Fiori, and Salesforce LWC."
     },
     "ai-testing": {
       title: "AI Testing - QABlog.net",
-      description: "Where AI genuinely improves the software testing life cycle, how it fails, and the governance guardrails production QA teams need."
+      description: "AI across the STLC, visual/self-healing testing transformation, failure modes, and production AI QA governance guardrails."
     },
     "ai-prompt-library": {
       title: "AI Prompt Library - QABlog.net",
-      description: "Copy-paste, production-tested prompts for coding agents and LLMs: test case generation for Zephyr and Qase, framework scaffolding, and test result analysis."
+      description: "Copy-paste prompts for coding agents and LLMs: Zephyr and Qase test cases, Playwright scaffolding, and failure triage."
     },
-    "cicd-pipelines": {
+    "ci-cd-pipelines": {
       title: "CI/CD Pipelines - QABlog.net",
-      description: "Integrating automated QA checks in continuous integration and deployment pipelines to detect bugs early."
-    },
-    "performance-engineering": {
-      title: "Performance Engineering - QABlog.net",
-      description: "Load testing, concurrency profiling, latency budgets, and system resource optimization."
-    },
-    "exploratory-testing": {
-      title: "Exploratory Testing - QABlog.net",
-      description: "Evaluating quality metrics, session-based exploratory testing logs, system behavior, and manual cognitive exploration."
+      description: "Continuous testing gates, DevSecOps checks, QAOps, flaky test elimination, and web performance budgets in CI/CD."
     }
   }
 };

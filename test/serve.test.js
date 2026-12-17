@@ -817,3 +817,113 @@ At its core, the truth is that nobody designed this—decisions simply emerge wh
   assert.equal(mcpRateRes.status, 200, mcpRateRes.body);
   assert.match(mcpRateRes.body, /\\"success\\":true/);
 });
+
+test('qablog.net /start-here path, hero CTA, ItemList JSON-LD, sitemap, and article callout', async () => {
+  const db = await mf.getD1Database('DB');
+  await db.prepare(
+    'INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(
+    'a-qa-sh-1',
+    'b-qa',
+    'heuristic-exploratory-testing',
+    'Heuristic-Based Exploratory Testing in Agile Sprints',
+    '---\ntitle: "Heuristic-Based Exploratory Testing in Agile Sprints"\ndescription: "Exploratory charters."\npubDate: "2026-06-12"\ncategory: "QA Fundamentals"\nlevel: "beginner"\ntags: ["Exploratory Testing", "STLC"]\n---\nExploratory STLC charters help catch flaky regression bugs. `STLC` inside code stays plain.'
+  ,
+    1718193600,
+    'published'
+  ).run();
+
+  const qaHome = await get('qablog.net/');
+  assert.equal(qaHome.status, 200);
+  assert.match(qaHome.body, /href="\/start-here" class="header-nav-link/);
+  assert.match(qaHome.body, /href="\/about" class="header-nav-link/);
+  assert.match(qaHome.body, /href="\/glossary" class="header-nav-link/);
+  assert.match(qaHome.body, /href="\/start-here" class="btn-primary hero-cta"/);
+  assert.match(qaHome.body, /class="level-badge is-beginner"/);
+
+  const qaCat = await get('qablog.net/qa-fundamentals');
+  assert.equal(qaCat.status, 200);
+  assert.match(qaCat.body, /data-level-filter="beginner"/);
+  assert.match(qaCat.body, /data-level-card data-level="beginner"/);
+
+  const startHere = await get('qablog.net/start-here');
+  assert.equal(startHere.status, 200);
+  assert.match(startHere.body, /"@type":"ItemList"/);
+  assert.match(startHere.body, /heuristic-exploratory-testing/);
+  assert.match(startHere.body, /10-Term QA Quick Glossary/);
+
+  const startHereSlash = await get('qablog.net/start-here/');
+  assert.equal(startHereSlash.status, 301);
+  assert.equal(startHereSlash.headers.get('location'), '/start-here');
+
+  const about = await get('qablog.net/about');
+  assert.equal(about.status, 200);
+  assert.match(about.body, /"@type":"ProfilePage"/);
+  assert.match(about.body, /https:\/\/ManiG\.dev/);
+  assert.match(about.body, /https:\/\/github\.com\/Mani-QA/);
+
+  const glossary = await get('qablog.net/glossary');
+  assert.equal(glossary.status, 200);
+  assert.match(glossary.body, /"@type":"DefinedTermSet"/);
+  assert.match(glossary.body, /id="stlc"/);
+  assert.match(glossary.body, /id="gate"/);
+
+  const tagsIndex = await get('qablog.net/tags');
+  assert.equal(tagsIndex.status, 200);
+  assert.match(tagsIndex.body, /href="\/tags\/exploratory-testing"/);
+
+  const sm = await get('qablog.net/sitemap.xml');
+  assert.equal(sm.status, 200);
+  assert.match(sm.body, /https:\/\/qablog\.net\/start-here<\/loc>/);
+  assert.match(sm.body, /https:\/\/qablog\.net\/about<\/loc>/);
+  assert.match(sm.body, /https:\/\/qablog\.net\/glossary<\/loc>/);
+  assert.match(sm.body, /https:\/\/qablog\.net\/tags<\/loc>/);
+
+  const pathPost = await get('qablog.net/posts/heuristic-exploratory-testing');
+  assert.equal(pathPost.status, 200);
+  assert.match(pathPost.body, /New to QA\?/);
+  assert.match(pathPost.body, /href="\/start-here"/);
+  assert.match(pathPost.body, /class="level-badge is-beginner"/);
+  assert.match(pathPost.body, /href="\/glossary#stlc"/);
+  assert.match(pathPost.body, /<code>STLC<\/code>/);
+  assert.match(pathPost.body, /href="\/about"/);
+  assert.match(pathPost.body, /"datePublished":"2026-06-12","dateModified":"2026-06-12"/);
+
+  await db.prepare(
+    'INSERT INTO articles (id, blog_id, slug, title, markdown_content, published_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(
+    'a-qa-upd',
+    'b-qa',
+    'updated-date-post',
+    'Updated Date Post',
+    '---\ntitle: "Updated Date Post"\ndescription: "Date check."\npubDate: "2026-07-08"\nupdatedDate: "2026-12-17"\ncategory: "QA Fundamentals"\nlevel: "beginner"\n---\nBody.',
+    1783512000,
+    'published'
+  ).run();
+  const updPost = await get('qablog.net/posts/updated-date-post');
+  assert.equal(updPost.status, 200);
+  assert.match(updPost.body, /datetime="2026-07-08">Posted on July 8, 2026<\/time>/);
+  assert.match(updPost.body, /datetime="2026-12-17">Updated December 17, 2026<\/time>/);
+  assert.match(updPost.body, /"datePublished":"2026-07-08","dateModified":"2026-12-17"/);
+
+  const perfRedir = await get('qablog.net/performance-engineering');
+  assert.equal(perfRedir.status, 301);
+  assert.equal(perfRedir.headers.get('location'), '/ci-cd-pipelines');
+
+  const expRedir = await get('qablog.net/exploratory-testing');
+  assert.equal(expRedir.status, 301);
+  assert.equal(expRedir.headers.get('location'), '/qa-fundamentals');
+
+  const llms = await get('qablog.net/llms.txt');
+  assert.equal(llms.status, 200);
+  assert.match(llms.body, /## Start Here/);
+  assert.match(llms.body, /## Categories/);
+
+  const idxRes = await get('qablog.net/search-index.json');
+  assert.equal(idxRes.status, 200);
+  assert.match(idxRes.body, /heuristic-exploratory-testing/);
+
+  assert.ok(Buffer.byteLength(qaHome.body, 'utf8') < 50 * 1024, 'homepage HTML should stay under 50 KB');
+  assert.equal((qaHome.body.match(/<h1\b/gi) || []).length, 1);
+  assert.equal((pathPost.body.match(/<h1\b/gi) || []).length, 1);
+});

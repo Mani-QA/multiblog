@@ -20,9 +20,21 @@ import {
   renderNotFoundPage,
 } from "./templates.js";
 import {
+  START_HERE_STEPS,
+  renderStartHerePage,
+  startHereJsonLd,
+  renderAboutPage,
+  aboutJsonLd,
+  renderGlossaryPage,
+  glossaryJsonLd,
+  renderTagsIndexPage,
+  linkGlossaryTerms,
+} from "./qa-pages.js";
+import {
   canonicalPostPath,
   categoryPublicPath,
   resolveCategoryKey,
+  categoryRedirectTarget,
   isLegacyPostHost,
   isBankingLegacyHost,
   bankingLegacyTarget,
@@ -33,7 +45,9 @@ import {
 } from "./tenant-seo.js";
 import {
   articleMoment,
+  articleUpdatedMoment,
   formatLongDate,
+  isoDate,
   parseTags,
   absoluteUrl,
   articleJsonLd,
@@ -41,6 +55,7 @@ import {
   collectionJsonLd,
   jsonLdScript,
   renderRobots,
+  renderLlmsTxt,
   renderSitemap,
   renderFeed,
 } from "./seo.js";
@@ -160,7 +175,7 @@ app.get("/style.css", (c) => {
   return new Response(styleCss, {
     headers: {
       "Content-Type": "text/css; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
+      "Cache-Control": "public, max-age=86400",
     },
   });
 });
@@ -169,7 +184,7 @@ app.get("/main.js", (c) => {
   return new Response(mainJs, {
     headers: {
       "Content-Type": "application/javascript; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
+      "Cache-Control": "public, max-age=86400",
     },
   });
 });
@@ -307,6 +322,8 @@ app.get("*", async (c) => {
       coverImage = r2Files.has(filename) ? rawCover : null;
     }
 
+    const rawLevel = String(fm.attributes.level || "").trim().toLowerCase();
+    const level = ["beginner", "intermediate", "practitioner"].includes(rawLevel) ? rawLevel : "";
     const baseArticle = {
       id: art.id,
       slug: art.slug,
@@ -317,9 +334,11 @@ app.get("*", async (c) => {
       author: fm.attributes.author || blogAuthor,
       category,
       categoryKey: slugify(category),
+      level,
       coverImage,
       coverAlt: fm.attributes.coverAlt || fm.attributes.coverImageAlt || art.title,
       pubDate: fm.attributes.pubDate || fm.attributes.date || null,
+      updatedDate: fm.attributes.updatedDate || fm.attributes.updated || null,
       tags,
       tagSlugs: tags.map((t) => slugify(t)).filter(Boolean),
       series,
@@ -330,6 +349,7 @@ app.get("*", async (c) => {
       rating: art.rating !== null && art.rating !== undefined ? Number(art.rating) : null,
     };
     baseArticle.momentSeconds = articleMoment(baseArticle);
+    baseArticle.updatedSeconds = articleUpdatedMoment(baseArticle);
     return baseArticle;
   });
 
@@ -367,9 +387,30 @@ app.get("*", async (c) => {
       headers: xmlHeaders("text/plain; charset=utf-8"),
     });
   }
-  if (path === "/sitemap.xml") {
+  if (path === "/llms.txt") {
     return new Response(
-      renderSitemap({ blog, origin, articles, categories: blogCategories }),
+      renderLlmsTxt({
+        blog,
+        siteConfig,
+        origin,
+        categories: blogCategories,
+        categoryPaths,
+        categoryCounts,
+        articles,
+        startHereSteps: siteConfig.startHerePath ? START_HERE_STEPS : [],
+      }),
+      { headers: xmlHeaders("text/plain; charset=utf-8") }
+    );
+  }
+  if (path === "/sitemap.xml") {
+    const extraPaths = [
+      siteConfig.startHerePath,
+      siteConfig.aboutPath,
+      siteConfig.glossaryPath,
+      "/tags",
+    ].filter(Boolean);
+    return new Response(
+      renderSitemap({ blog, origin, articles, categories: blogCategories, extraPaths }),
       { headers: xmlHeaders("application/xml; charset=utf-8") }
     );
   }
@@ -408,11 +449,26 @@ app.get("*", async (c) => {
     title: art.title,
     description: art.description,
     category: art.category,
+    categoryKey: art.categoryKey,
+    categoryUrl: categoryHref(art.categoryKey),
+    level: art.level || "",
     tags: art.tags,
     url: postHref(art.slug),
     date: formatShortDate(art.momentSeconds),
     readTime: (art.readTime?.label || "1 min read").toUpperCase(),
+    coverImage: art.coverImage || "",
+    coverAlt: art.coverAlt || art.title,
+    rating: art.rating,
   }));
+
+  if (path === "/search-index.json") {
+    return new Response(JSON.stringify(searchIndex), {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+      },
+    });
+  }
 
   const layout = (opts) =>
     renderDocument({
@@ -421,6 +477,7 @@ app.get("*", async (c) => {
       categories: blogCategories,
       categoryPaths,
       categoryCounts,
+      currentPath: path,
       alternateFeed: feedHref,
       searchIndex,
       ...opts,
@@ -442,9 +499,17 @@ app.get("*", async (c) => {
 
   const renderArticle = (article, canonicalPath) => {
     const canonicalUrl = `${origin}${canonicalPath}`;
-    const { html: renderedHtml, headings } = renderMarkdownWithToc(article.markdown);
+    const { html: rawRenderedHtml, headings } = renderMarkdownWithToc(article.markdown);
+    const renderedHtml = siteConfig.glossaryPath
+      ? linkGlossaryTerms(rawRenderedHtml, siteConfig.glossaryPath)
+      : rawRenderedHtml;
     const seconds = article.momentSeconds;
     const formattedDate = formatLongDate(seconds);
+    const updatedSeconds = article.updatedSeconds || seconds;
+    const formattedUpdatedDate =
+      updatedSeconds > seconds ? formatLongDate(updatedSeconds) : "";
+    const pubIso = isoDate(seconds);
+    const updatedIso = isoDate(updatedSeconds);
     const categoryPath = categoryPublicPath(blog.domain, article.categoryKey);
     const ogImage = article.coverImage
       ? absoluteUrl(origin, article.coverImage)
@@ -464,6 +529,9 @@ app.get("*", async (c) => {
       renderedHtml,
       headings,
       formattedDate,
+      formattedUpdatedDate,
+      pubIso,
+      updatedIso,
       readTime: article.readTime,
       categoryPath,
       postHref,
@@ -495,6 +563,100 @@ app.get("*", async (c) => {
       })
     );
   };
+
+  // Start Here learning path
+  if (siteConfig.startHerePath && path === siteConfig.startHerePath) {
+    const bySlug = new Map(articles.map((a) => [a.slug, a]));
+    const canonicalUrl = `${origin}${siteConfig.startHerePath}`;
+    const title = `Start Here: 8-Step QA Learning Path - ${siteConfig.name}`;
+    const description =
+      "New to software QA or AI-era test automation? Follow this 8-step reading path from exploratory testing and STLC to Playwright, flaky test fixes, and AI in QA.";
+    const content = renderStartHerePage({ siteConfig, articles, postHref });
+    const absoluteOgImage = absoluteUrl(origin, defaultOgPath(blog.domain) || blogHeroImage);
+    return htmlResponse(
+      c,
+      layout({
+        title,
+        description,
+        content,
+        canonicalUrl,
+        isListPage: true,
+        ogImage: absoluteOgImage,
+        jsonLd: jsonLdScript(startHereJsonLd({ origin, articlesBySlug: bySlug })),
+      })
+    );
+  }
+
+  // About page
+  if (siteConfig.aboutPath && path === siteConfig.aboutPath) {
+    const canonicalUrl = `${origin}${siteConfig.aboutPath}`;
+    const title = `About ${blogAuthor} - ${siteConfig.name}`;
+    const description =
+      siteConfig.authorProfile?.bio ||
+      `Author credentials, quality engineering leadership experience, and tools behind ${siteConfig.name}.`;
+    const content = renderAboutPage({ siteConfig, blogAuthor, blogAuthorDesc, articles });
+    const absoluteOgImage = absoluteUrl(
+      origin,
+      siteConfig.authorProfile?.photo || defaultOgPath(blog.domain) || blogHeroImage
+    );
+    return htmlResponse(
+      c,
+      layout({
+        title,
+        description,
+        content,
+        canonicalUrl,
+        isListPage: true,
+        ogImage: absoluteOgImage,
+        jsonLd: jsonLdScript(aboutJsonLd({ origin, siteConfig })),
+      })
+    );
+  }
+
+  // Glossary page
+  if (siteConfig.glossaryPath && path === siteConfig.glossaryPath) {
+    const canonicalUrl = `${origin}${siteConfig.glossaryPath}`;
+    const title = `Software QA & Testing Glossary - ${siteConfig.name}`;
+    const description =
+      "Clear definitions and guide references for core QA terms: STLC, RTM, TIA, DRE, NFR, CI/CD, Smoke, Regression, Flaky, and Quality Gate.";
+    const content = renderGlossaryPage({ siteConfig });
+    const absoluteOgImage = absoluteUrl(origin, defaultOgPath(blog.domain) || blogHeroImage);
+    return htmlResponse(
+      c,
+      layout({
+        title,
+        description,
+        content,
+        canonicalUrl,
+        isListPage: true,
+        ogImage: absoluteOgImage,
+        jsonLd: jsonLdScript(glossaryJsonLd({ origin, siteConfig })),
+      })
+    );
+  }
+
+  // Tags index (/tags)
+  if (path === "/tags") {
+    const canonicalUrl = `${origin}/tags`;
+    const title = `All Tags & Topics - ${siteConfig.name}`;
+    const description = `Browse every tag and topic covered on ${siteConfig.name}.`;
+    const content = renderTagsIndexPage({ siteConfig, articles, tagPath });
+    const absoluteOgImage = absoluteUrl(origin, defaultOgPath(blog.domain) || blogHeroImage);
+    return htmlResponse(
+      c,
+      layout({
+        title,
+        description,
+        content,
+        canonicalUrl,
+        isListPage: true,
+        ogImage: absoluteOgImage,
+        jsonLd: jsonLdScript(
+          collectionJsonLd({ blog, name: "All Tags", description, pageUrl: canonicalUrl })
+        ),
+      })
+    );
+  }
 
   // Tag routes: /tags/:tag
   if (path.startsWith("/tags/")) {
@@ -559,6 +721,10 @@ app.get("*", async (c) => {
   }
 
   const cleanPath = path.replace(/^\/|\/$/g, "");
+  const catRedirect = categoryRedirectTarget(blog.domain, cleanPath);
+  if (catRedirect) {
+    return c.redirect(`${catRedirect}${url.search}`, 301);
+  }
   let categoryKey = resolveCategoryKey(blog.domain, cleanPath, blogCategories);
   // Hugo served /credit-scores as the post. The Credit Scores category uses
   // that same path, so on this host the post keeps the URL.

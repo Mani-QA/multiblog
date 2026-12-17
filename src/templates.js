@@ -7,7 +7,7 @@ import {
 } from "./themes.js";
 
 const FEED_PAGE_SIZE = 9;
-const ASSET_VERSION = "20261215b";
+const ASSET_VERSION = "20261217c";
 
 const ICON_SEARCH = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
 const ICON_SUN = `<svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
@@ -30,6 +30,12 @@ export function formatShortDate(seconds) {
 
 function pluralizeArticles(count) {
   return `${count} ${count === 1 ? "article" : "articles"}`;
+}
+
+export function renderLevelBadge(level) {
+  const val = String(level || "").trim().toLowerCase();
+  if (!val) return "";
+  return `<span class="level-badge is-${escapeHtml(val)}">${escapeHtml(val)}</span>`;
 }
 
 export function renderRatingInline(rating) {
@@ -56,6 +62,7 @@ export function renderArticleCard(
   const dateLabel = formatShortDate(article.momentSeconds);
   const readTimeLabel = (article.readTime?.label || "1 min read").toUpperCase();
   const ratingHtml = renderRatingInline(article.rating);
+  const levelHtml = renderLevelBadge(article.level);
   const showThumb = Boolean(article.coverImage) && !hideThumb;
   const cardClasses = [
     "article-card",
@@ -78,6 +85,7 @@ export function renderArticleCard(
     <div class="article-card-body">
       <div class="article-card-meta">
         <a href="${escapeHtml(catUrl)}" class="badge-category">${escapeHtml(article.category)}</a>
+        ${levelHtml}
         <span class="meta-mono">${escapeHtml(dateLabel)} &middot; ${escapeHtml(readTimeLabel)}</span>
         ${ratingHtml ? `<span class="meta-mono" aria-hidden="true">&middot;</span>${ratingHtml}` : ""}
       </div>
@@ -95,25 +103,48 @@ export function renderHeader({
   categoryPaths,
   categoryCounts,
   currentCategory = null,
+  currentPath = "",
   isListPage = false,
 }) {
   const categoryEntries = Object.entries(categories);
   const desktopEntries = categoryEntries.slice(0, siteConfig.navigation.maxHeaderCategories);
+  const extraLinks = Array.isArray(siteConfig.navigation?.extraLinks)
+    ? siteConfig.navigation.extraLinks
+    : [];
 
-  const desktopLinks = desktopEntries
-    .map(([key, name]) => {
-      const isActive = currentCategory === key;
-      const href = categoryPaths[key] || `/${key}`;
-      return `<a href="${escapeHtml(href)}" class="header-nav-link${
+  const extraDesktopLinks = extraLinks
+    .map((item) => {
+      const isActive = currentPath === item.href;
+      return `<a href="${escapeHtml(item.href)}" class="header-nav-link header-nav-link-accent${
         isActive ? " is-active" : ""
-      }"${isActive ? ' aria-current="page"' : ""}>${escapeHtml(name)}</a>`;
+      }"${isActive ? ' aria-current="page"' : ""}>${escapeHtml(item.label)}</a>`;
     })
     .join("");
 
+  const desktopLinks =
+    extraDesktopLinks +
+    desktopEntries
+      .map(([key, name]) => {
+        const isActive = currentCategory === key;
+        const href = categoryPaths[key] || `/${key}`;
+        return `<a href="${escapeHtml(href)}" class="header-nav-link${
+          isActive ? " is-active" : ""
+        }"${isActive ? ' aria-current="page"' : ""}>${escapeHtml(name)}</a>`;
+      })
+      .join("");
+
   const drawerLinks = [
-    `<a href="/" class="mobile-drawer-link${!currentCategory ? " is-active" : ""}">
+    `<a href="/" class="mobile-drawer-link${!currentCategory && currentPath === "/" ? " is-active" : ""}">
       <span>All Articles</span>
     </a>`,
+    ...extraLinks.map((item) => {
+      const isActive = currentPath === item.href;
+      return `<a href="${escapeHtml(item.href)}" class="mobile-drawer-link${
+        isActive ? " is-active" : ""
+      }"${isActive ? ' aria-current="page"' : ""}>
+        <span>${escapeHtml(item.label)}</span>
+      </a>`;
+    }),
     ...categoryEntries.map(([key, name]) => {
       const isActive = currentCategory === key;
       const href = categoryPaths[key] || `/${key}`;
@@ -219,6 +250,15 @@ export function renderFooter({ siteConfig, categories, categoryPaths }) {
           <h2 class="footer-heading">Explore</h2>
           <ul class="footer-list">
             <li><a href="/" class="footer-link">Home</a></li>
+            ${(siteConfig.navigation?.extraLinks || [])
+              .map(
+                (item) =>
+                  `<li><a href="${escapeHtml(item.href)}" class="footer-link">${escapeHtml(
+                    item.label
+                  )}</a></li>`
+              )
+              .join("")}
+            <li><a href="/tags" class="footer-link">Tags</a></li>
             <li><a href="/feed.xml" class="footer-link">RSS</a></li>
             <li><a href="/sitemap.xml" class="footer-link">Sitemap</a></li>
             ${socialLinksHtml}
@@ -233,8 +273,7 @@ export function renderFooter({ siteConfig, categories, categoryPaths }) {
   </footer>`;
 }
 
-export function renderSearchModal(searchIndex) {
-  const safeJson = JSON.stringify(searchIndex).replace(/</g, "\\u003c");
+export function renderSearchModal() {
   return `<div id="search-modal" class="search-modal" hidden role="dialog" aria-modal="true" aria-labelledby="search-modal-label">
     <div class="search-backdrop" data-close-search></div>
     <div class="search-dialog">
@@ -252,7 +291,7 @@ export function renderSearchModal(searchIndex) {
       </div>
       <div id="search-results" class="search-results" role="listbox" aria-label="Search results"></div>
     </div>
-    <script id="search-index" type="application/json">${safeJson}</script>
+    <script id="search-index" type="application/json" data-src="/search-index.json">[]</script>
   </div>`;
 }
 
@@ -340,14 +379,23 @@ export function renderHomePage({
     <div class="hero-copy">
       <h1 class="hero-title">${escapeHtml(siteConfig.tagline)}</h1>
       <p class="hero-subtitle">${escapeHtml(siteConfig.description)}</p>
-      <form class="hero-search-form" data-hero-search-form role="search">
-        <label for="hero-search-input" class="sr-only">Search articles</label>
-        <span class="hero-search-icon">${ICON_SEARCH}</span>
-        <input id="hero-search-input" type="search" class="hero-search-input" data-hero-search placeholder="Search ${escapeHtml(
-          siteConfig.name
-        )} guides..." autocomplete="off" />
-        <kbd class="search-kbd" aria-hidden="true">&#8984;K</kbd>
-      </form>
+      <div class="hero-actions-row">
+        <form class="hero-search-form" data-hero-search-form role="search">
+          <label for="hero-search-input" class="sr-only">Search articles</label>
+          <span class="hero-search-icon">${ICON_SEARCH}</span>
+          <input id="hero-search-input" type="search" class="hero-search-input" data-hero-search placeholder="Search ${escapeHtml(
+            siteConfig.name
+          )} guides..." autocomplete="off" />
+          <kbd class="search-kbd" aria-hidden="true">&#8984;K</kbd>
+        </form>
+        ${
+          siteConfig.heroCta?.href && siteConfig.heroCta?.label
+            ? `<a href="${escapeHtml(siteConfig.heroCta.href)}" class="btn-primary hero-cta">${escapeHtml(
+                siteConfig.heroCta.label
+              )} &rarr;</a>`
+            : ""
+        }
+      </div>
     </div>
     ${heroRightHtml}
   </section>`;
@@ -426,20 +474,22 @@ export function renderHomePage({
   const useHorizontalThumb = thumbCount > 0 && thumbCount < Math.ceil(articles.length / 2);
 
   const cardsHtml = articles
-    .map((article, idx) => {
-      const hiddenAttr = idx >= FEED_PAGE_SIZE ? " hidden" : "";
-      return renderArticleCard(article, {
+    .slice(0, FEED_PAGE_SIZE)
+    .map((article) =>
+      renderArticleCard(article, {
         postHref,
         categoryHref,
         horizontal: useHorizontalThumb,
-        extraAttrs: ` data-feed-card data-category-key="${escapeHtml(
-          article.categoryKey
-        )}"${hiddenAttr}`,
-      });
-    })
+        extraAttrs: ` data-feed-card data-category-key="${escapeHtml(article.categoryKey)}"`,
+      })
+    )
     .join("");
 
   const remaining = Math.max(0, articles.length - FEED_PAGE_SIZE);
+  const feedGridAttrs =
+    remaining > 0
+      ? ` data-feed-src="/search-index.json" data-horizontal="${useHorizontalThumb ? "1" : "0"}"`
+      : "";
   const loadMoreHtml =
     remaining > 0
       ? `<div class="feed-pagination">
@@ -459,7 +509,7 @@ export function renderHomePage({
         ${filterTabsHtml}
         ${
           articles.length > 0
-            ? `<div class="articles-grid" id="articles-feed-grid">${cardsHtml}</div>${loadMoreHtml}`
+            ? `<div class="articles-grid" id="articles-feed-grid"${feedGridAttrs}>${cardsHtml}</div>${loadMoreHtml}`
             : `<div class="empty-state"><p>No articles published yet.</p></div>`
         }
       </div>
@@ -500,12 +550,34 @@ export function renderCategoryPage({
   const thumbCount = articles.filter((a) => Boolean(a.coverImage)).length;
   const useHorizontalThumb = thumbCount > 0 && thumbCount < Math.ceil(articles.length / 2);
 
+  const hasLevels = articles.some((a) => Boolean(a.level));
+  const levelOrder = ["beginner", "intermediate", "practitioner"];
+  const levelCounts = Object.fromEntries(
+    levelOrder.map((lvl) => [lvl, articles.filter((a) => a.level === lvl).length])
+  );
+  const levelFilterHtml = hasLevels
+    ? `<div class="level-filter-row" role="group" aria-label="Filter by difficulty level">
+        <span class="meta-mono level-filter-label">Level:</span>
+        <button type="button" class="level-filter-chip is-active" data-level-filter="all" aria-pressed="true">All <span class="meta-mono">${articles.length}</span></button>
+        ${levelOrder
+          .filter((lvl) => levelCounts[lvl] > 0)
+          .map(
+            (lvl) =>
+              `<button type="button" class="level-filter-chip" data-level-filter="${lvl}" aria-pressed="false">${lvl[0].toUpperCase()}${lvl.slice(
+                1
+              )} <span class="meta-mono">${levelCounts[lvl]}</span></button>`
+          )
+          .join("")}
+      </div>`
+    : "";
+
   const cardsHtml = articles
     .map((article) =>
       renderArticleCard(article, {
         postHref,
         categoryHref,
         horizontal: useHorizontalThumb,
+        extraAttrs: hasLevels ? ` data-level-card data-level="${escapeHtml(article.level || "")}"` : "",
       })
     )
     .join("");
@@ -521,10 +593,11 @@ export function renderCategoryPage({
       </nav>
       <div class="archive-title-row">
         <h1 class="archive-title">${escapeHtml(heading)}</h1>
-        <span class="archive-count meta-mono">${pluralizeArticles(count)}</span>
+        <span class="archive-count meta-mono" data-level-count>${pluralizeArticles(count)}</span>
       </div>
       ${description ? `<p class="archive-description">${escapeHtml(description)}</p>` : ""}
       ${quickSwitchHtml}
+      ${levelFilterHtml}
     </header>
     ${
       articles.length > 0
@@ -542,6 +615,9 @@ export function renderArticlePage({
   renderedHtml,
   headings,
   formattedDate,
+  formattedUpdatedDate = "",
+  pubIso = "",
+  updatedIso = "",
   readTime,
   categoryPath,
   postHref,
@@ -706,7 +782,17 @@ export function renderArticlePage({
             <a href="${escapeHtml(categoryPath)}" class="badge-category">${escapeHtml(
     article.category
   )}</a>
-            <span class="meta-mono">Posted on ${escapeHtml(formattedDate)}</span>
+            ${renderLevelBadge(article.level)}
+            <time class="meta-mono"${
+              pubIso ? ` datetime="${escapeHtml(pubIso)}"` : ""
+            }>Posted on ${escapeHtml(formattedDate)}</time>
+            ${
+              formattedUpdatedDate
+                ? `<span class="meta-mono">&middot;</span> <time class="meta-mono"${
+                    updatedIso ? ` datetime="${escapeHtml(updatedIso)}"` : ""
+                  }>Updated ${escapeHtml(formattedUpdatedDate)}</time>`
+                : ""
+            }
             <span class="meta-mono">&middot; ${escapeHtml(
               (readTime?.label || "1 min read").toUpperCase()
             )}</span>
@@ -740,11 +826,41 @@ export function renderArticlePage({
 
         ${tagsHtml}
 
+        ${
+          siteConfig.startHerePath &&
+          Array.isArray(siteConfig.startHereSlugs) &&
+          siteConfig.startHereSlugs.includes(article.slug)
+            ? `<aside class="start-here-callout" aria-label="Learning path">
+                <span><strong>New to QA?</strong> This guide is step ${
+                  siteConfig.startHereSlugs.indexOf(article.slug) + 1
+                } of ${siteConfig.startHereSlugs.length} in our structured onboarding series.</span>
+                <a href="${escapeHtml(siteConfig.startHerePath)}" class="start-here-callout-link">Start Here &rarr;</a>
+              </aside>`
+            : ""
+        }
+
         <section class="author-bio" aria-label="About the author">
-          <div class="author-avatar" aria-hidden="true">${escapeHtml(authorInitials)}</div>
+          ${
+            siteConfig.authorProfile?.photo
+              ? `<img src="${escapeHtml(siteConfig.authorProfile.photo)}" alt="${escapeHtml(
+                  blogAuthor
+                )}" width="48" height="48" class="author-avatar author-avatar-img" loading="lazy" decoding="async" />`
+              : `<div class="author-avatar" aria-hidden="true">${escapeHtml(authorInitials)}</div>`
+          }
           <div class="author-details">
-            <h2 class="author-name">${escapeHtml(blogAuthor)}</h2>
+            <h2 class="author-name">${
+              siteConfig.aboutPath
+                ? `<a href="${escapeHtml(siteConfig.aboutPath)}">${escapeHtml(blogAuthor)}</a>`
+                : escapeHtml(blogAuthor)
+            }</h2>
             <p class="author-bio-text">${escapeHtml(blogAuthorDesc)}</p>
+            ${
+              siteConfig.aboutPath
+                ? `<p class="author-bio-more"><a href="${escapeHtml(
+                    siteConfig.aboutPath
+                  )}">About the author &amp; credentials &rarr;</a></p>`
+                : ""
+            }
           </div>
         </section>
 
@@ -781,6 +897,7 @@ export function renderDocument({
   categoryPaths,
   categoryCounts,
   currentCategory = null,
+  currentPath = "",
   isListPage = false,
   isArticlePage = false,
   ogImage = "",
@@ -869,6 +986,7 @@ export function renderDocument({
     categoryPaths,
     categoryCounts,
     currentCategory,
+    currentPath,
     isListPage,
   })}
   <main id="main-content" class="site-main">

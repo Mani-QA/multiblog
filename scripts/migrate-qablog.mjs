@@ -19,8 +19,6 @@ const ALL_CATEGORIES = [
   "AI Testing",
   "AI Prompt Library",
   "CI/CD Pipelines",
-  "Performance Engineering",
-  "Exploratory Testing",
 ].join(", ");
 
 const TAGLINE =
@@ -254,7 +252,10 @@ function buildMigratedMarkdown(slug, rawContent) {
   const pubDate = fm.attributes.pubDate;
   const author = fm.attributes.author || "Mani G.";
   const tags = fm.attributes.tags || "[]";
-  const category = fm.attributes.category || "QA Fundamentals";
+  const categoryOverrides = {
+    "lean-test-plan-vs-master-test-strategy": "Test Management",
+  };
+  const category = categoryOverrides[slug] || fm.attributes.category || "QA Fundamentals";
   const coverImage = `/images/${slug}.jpg`;
 
   const body = convertBodyToMarkdown(fm.body);

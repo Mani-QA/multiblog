@@ -27,6 +27,14 @@ export function articleMoment(article) {
   return article.publishedAt;
 }
 
+export function articleUpdatedMoment(article) {
+  if (article.updatedDate && /^\d{4}-\d{2}-\d{2}/.test(article.updatedDate)) {
+    const ms = Date.parse(`${article.updatedDate.slice(0, 10)}T12:00:00Z`);
+    if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
+  }
+  return articleMoment(article);
+}
+
 export function isoDate(seconds) {
   return new Date(seconds * 1000).toISOString().slice(0, 10);
 }
@@ -84,13 +92,14 @@ function siteOrigin(blog) {
 
 export function articleJsonLd({ blog, article, pageUrl, image }) {
   const seconds = articleMoment(article);
+  const updatedSeconds = articleUpdatedMoment(article);
   const data = {
     "@context": "https://schema.org",
     "@type": articleSchemaType(blog.domain),
     headline: article.title,
     description: article.description,
     datePublished: isoDate(seconds),
-    dateModified: isoDate(seconds),
+    dateModified: isoDate(updatedSeconds),
     author: {
       "@type": authorSchemaType(blog.domain),
       name: article.author
@@ -148,7 +157,56 @@ export function renderRobots(origin) {
   return `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`;
 }
 
-export function renderSitemap({ blog, origin, articles, categories }) {
+export function renderLlmsTxt({ blog, siteConfig, origin, categories, categoryPaths, categoryCounts, articles, startHereSteps = [] }) {
+  const lines = [
+    `# ${siteConfig.name}`,
+    `> ${siteConfig.tagline}`,
+    "",
+    siteConfig.description,
+    "",
+    `Canonical URL: ${origin}/`,
+    `Sitemap: ${origin}/sitemap.xml`,
+    `RSS Feed: ${origin}/feed.xml`,
+  ];
+
+  if (siteConfig.startHerePath && startHereSteps.length > 0) {
+    const bySlug = new Map(articles.map((a) => [a.slug, a]));
+    lines.push("", `## Start Here (${origin}${siteConfig.startHerePath})`);
+    startHereSteps.forEach((step, idx) => {
+      const art = bySlug.get(step.slug);
+      const lvl = art?.level || step.level || "";
+      const title = art ? art.title : step.slug;
+      lines.push(`${idx + 1}. [${title}](${origin}/posts/${step.slug})${lvl ? ` [${lvl}]` : ""} — ${step.why}`);
+    });
+  }
+
+  const extraPages = [
+    siteConfig.aboutPath ? `- [About](${origin}${siteConfig.aboutPath}): Author credentials, domains shipped, and QA tooling` : null,
+    siteConfig.glossaryPath ? `- [Glossary](${origin}${siteConfig.glossaryPath}): Core QA terminology (STLC, RTM, TIA, DRE, NFR, CI/CD, Smoke, Regression, Flaky, Gate)` : null,
+    `- [Tags](${origin}/tags): Browse articles by topic tag`,
+  ].filter(Boolean);
+  if (extraPages.length) {
+    lines.push("", "## Reference Pages", ...extraPages);
+  }
+
+  lines.push("", "## Categories");
+  for (const [key, name] of Object.entries(categories)) {
+    const href = categoryPaths[key] || `/${key}`;
+    const cnt = categoryCounts?.[key] ?? 0;
+    lines.push(`- [${name}](${origin}${href}) (${cnt} articles)`);
+  }
+
+  lines.push("", "## Articles");
+  for (const art of articles) {
+    const pathUrl = canonicalPostPath(blog.domain, art.slug);
+    const meta = [art.category, art.level].filter(Boolean).join(", ");
+    lines.push(`- [${art.title}](${origin}${pathUrl})${meta ? ` (${meta})` : ""}: ${art.description}`);
+  }
+
+  return lines.join("\n") + "\n";
+}
+
+export function renderSitemap({ blog, origin, articles, categories, extraPaths = [] }) {
   const home = homePageMeta(blog.domain);
   const urls = [
     {
@@ -158,6 +216,15 @@ export function renderSitemap({ blog, origin, articles, categories }) {
       priority: "1.0"
     }
   ];
+  for (const extra of extraPaths) {
+    if (!extra) continue;
+    urls.push({
+      loc: `${origin}${extra.startsWith("/") ? extra : `/${extra}`}`,
+      lastmod: latestLastmod(articles),
+      changefreq: "weekly",
+      priority: "0.9"
+    });
+  }
   const postLocs = new Set(
     articles.map((article) => `${origin}${canonicalPostPath(blog.domain, article.slug)}`)
   );
@@ -175,7 +242,7 @@ export function renderSitemap({ blog, origin, articles, categories }) {
   for (const article of articles) {
     urls.push({
       loc: `${origin}${canonicalPostPath(blog.domain, article.slug)}`,
-      lastmod: isoDate(articleMoment(article)),
+      lastmod: isoDate(articleUpdatedMoment(article)),
       changefreq: "yearly",
       priority: "0.6"
     });
